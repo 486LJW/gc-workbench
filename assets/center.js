@@ -191,6 +191,11 @@
     }
     $('progress-refresh').onclick=()=>showProgress(progressId,false);
     $('progress-query').oninput=$('progress-filter').onchange=()=>drawProgress(true);
+    $('progress-box').addEventListener('click',e=>{
+      if (e.target!==$('progress-box')) return;
+      const r=$('progress-box').getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('progress-box').close();
+    });
 
     function audienceCount() {
       const specified=$('task-scope').value==='selected';
@@ -198,16 +203,20 @@
       $('audience-count').textContent=!audience.length?'暂无已启用的普通成员，需先注册或启用成员。':
         specified?'已选 '+count+' / '+audience.length+' 人。':'面向发布时全部已启用的普通成员，目前 '+count+' 人。';
       $('publish-confirm').disabled=!count;
+      if ($('target-clear-all')) $('target-clear-all').disabled=!selected.size;
+    }
+    function matchingAudience() {
+      const q=query('target-query');
+      return audience.filter(row=>row.email.toLowerCase().includes(q));
     }
     function drawAudience() {
       const list=$('target-list');
       list.replaceChildren();
-      const q=query('target-query');
       const specified=$('task-scope').value==='selected';
       $('target-picker').hidden=!specified;
       if (specified) {
-        for (const row of audience) {
-          if (!row.email.toLowerCase().includes(q)) continue;
+        const matches=matchingAudience();
+        for (const row of matches) {
           const label=make('label'), input=make('input');
           input.type='checkbox';
           input.value=row.id;
@@ -220,16 +229,35 @@
           label.append(input,make('span',row.email));
           list.append(label);
         }
+        if ($('target-select-all')) $('target-select-all').disabled=!matches.length;
         if (!list.children.length) list.append(empty('没有符合条件的可选成员。'));
       }
       audienceCount();
     }
     $('task-scope').onchange=drawAudience;
     $('target-query').oninput=drawAudience;
+    if ($('target-select-all')) $('target-select-all').onclick=()=>{
+      for (const row of matchingAudience()) selected.add(row.id);
+      drawAudience();
+    };
+    if ($('target-clear-all')) $('target-clear-all').onclick=()=>{
+      selected.clear();
+      drawAudience();
+    };
+    const syncDescCount=()=>{
+      const c=$('task-description-count');
+      if (!c) return;
+      const len=$('task-description').value.length;
+      c.textContent=len+' / 2000';
+      c.classList.toggle('near',len>=1700&&len<2000);
+      c.classList.toggle('full',len>=2000);
+    };
+    $('task-description').addEventListener('input',syncDescCount);
     $('create-task').onclick=async()=>{
       const version=++formVersion;
       const box=$('publish-box');
       $('publish-form').reset();
+      syncDescCount();
       $('task-scope').value='all';
       $('target-picker').hidden=true;
       $('target-list').replaceChildren();
@@ -286,6 +314,7 @@
       } finally {
         busy('publish-box',false);
         $('publish-confirm').textContent='确认发布';
+        audienceCount();
       }
     };
     $('withdraw-confirm').onclick=async()=>{
@@ -502,9 +531,21 @@
     $('my-note').oninput=()=>{
       if (current && !$('submission').hidden) drafts.set(current,$('my-note').value);
       submit.textContent=$('my-note').value.trim()?'提交完成说明':'标记完成';
+      const c=$('my-note-count');
+      if (c) {
+        const len=$('my-note').value.length;
+        c.textContent=len+' / 1000';
+        c.classList.toggle('near',len>=850&&len<1000);
+        c.classList.toggle('full',len>=1000);
+      }
     };
     $('my-back').onclick=()=>{back();refresh();};
     $('my-refresh').onclick=()=>refresh();
+    box.addEventListener('click',e=>{
+      if (e.target!==box||sending||(!$('submission').hidden&&$('my-note').value.trim())) return;
+      const r=box.getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) box.close();
+    });
     box.onclose=back;
     $('submission').onsubmit=async e=>{
       e.preventDefault();

@@ -165,10 +165,16 @@
         option.setAttribute('aria-pressed',String(!q && option===selected));
         group.hidden=q ? hits===before : option!==selected;
       }
+      if ($('match-bar')) $('match-bar').hidden=!q;
       $('match-note').hidden=!q;
       $('match-note').textContent=hits?'找到 '+hits+' 个工具':'没有找到相关工具，请换个关键词。';
+      if ($('finder-clear')) $('finder-clear').hidden=!q;
     }
     finder.oninput=filter;
+    finder.addEventListener('keydown',e=>{
+      if (e.key==='Escape'&&finder.value) {e.preventDefault();finder.value='';filter();}
+    });
+    if ($('finder-clear')) $('finder-clear').onclick=()=>{finder.value='';filter();finder.focus();};
     for (const b of choices) b.onclick=()=>{
       selected=b;
       finder.value='';
@@ -236,14 +242,37 @@
       if ($('demo-admin')) $('demo-admin').hidden=true;
       return say('请从已发布的站点或本机 localhost 打开此页。直接打开文件无法登录和读取工作台。',true);
     }
-    const submit=$('submit'), password=$('password'), reveal=$('reveal');
+    const submit=$('submit'), password=$('password'), reveal=$('reveal'), repeat=$('repeat'), pwdHint=$('pwd-hint');
     submit.disabled=false;
     reveal.onclick=()=>{
       const show=password.type==='password';
       password.type=show?'text':'password';
+      if (repeat) repeat.type=show?'text':'password';
       reveal.textContent=show?'隐藏':'显示';
       reveal.setAttribute('aria-pressed',String(show));
     };
+    if (reg && repeat && pwdHint) {
+      const updateHint=()=>{
+        const p=password.value, r=repeat.value;
+        pwdHint.classList.remove('good','bad');
+        if (!p && !r) {pwdHint.hidden=true;pwdHint.textContent='';return;}
+        pwdHint.hidden=false;
+        if (p.length<8) {
+          pwdHint.textContent='密码还需至少 '+(8-p.length)+' 个字符（共 8 至 128 位）。';
+        } else if (!r) {
+          pwdHint.textContent='密码长度符合要求，请再次输入确认。';
+          pwdHint.classList.add('good');
+        } else if (p!==r) {
+          pwdHint.textContent='两次输入的密码不一致。';
+          pwdHint.classList.add('bad');
+        } else {
+          pwdHint.textContent='两次密码一致，可以注册。';
+          pwdHint.classList.add('good');
+        }
+      };
+      password.addEventListener('input',updateHint);
+      repeat.addEventListener('input',updateHint);
+    }
     if (demo && !reg) auth.me().then(row=>{
       $('demo-admin').hidden=!!row;
     }).catch(()=>{});
@@ -457,6 +486,11 @@
       } catch { say('请先核对工作簿内容。',true); }
     };
     $('share-cancel').onclick=()=>$('share-box').close();
+    $('share-box').addEventListener('click',e=>{
+      if (e.target!==$('share-box')||$('share-submit').disabled) return;
+      const r=$('share-box').getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('share-box').close();
+    });
     $('share-submit').onclick=async()=>{
       const btn=$('share-submit');
       btn.disabled=true;
@@ -539,6 +573,11 @@
       }
     }
     $('close-detail').onclick=()=>$('detail').close();
+    $('detail').addEventListener('click',e=>{
+      if (e.target!==$('detail')) return;
+      const r=$('detail').getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('detail').close();
+    });
     $('query').oninput=$('state').onchange=draw;
     refresh.onclick=async()=>{
       if (refresh.disabled) return;

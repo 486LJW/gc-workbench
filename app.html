@@ -84,7 +84,11 @@
       </div>
     </section>
     <dialog id="member-box" class="center-dialog" aria-labelledby="member-title">
-      <header class="center-head"><h2 id="member-title" tabindex="-1" autofocus></h2>
+      <header class="center-head">
+        <div class="member-head-left">
+          <button type="button" id="member-back" class="text-action" hidden>‹ 返回</button>
+          <h2 id="member-title" tabindex="-1" autofocus></h2>
+        </div>
         <div class="center-tools"><button type="button" id="member-refresh" class="text-action">刷新</button>
         <button class="dismiss" id="member-close" type="button" aria-label="关闭">×</button></div>
       </header>
@@ -172,6 +176,7 @@
           <label>完成说明<span class="field-hint">（选填，最多 1000 字）</span>
             <textarea rows="4" id="my-note" maxlength="1000" placeholder="简述完成情况，或直接标记完成"></textarea>
           </label>
+          <p class="char-count" id="my-note-count" aria-live="polite">0 / 1000</p>
           <p class="fine">提交后管理员可以查看，内容不能修改。</p>
           <div class="actions"><button class="pill primary" id="submit-task" type="submit">标记完成</button></div>
         </form>

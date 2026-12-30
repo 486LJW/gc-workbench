@@ -1,6 +1,6 @@
 'use strict';
 window.MemberDesk=(()=>{
-  const {el,button,card,watch,stamp,now,loan,period,resourceStatus,states,training}=Participation;
+  const {el,button,card,chip,watch,stamp,now,addMinutes,loan,period,resourceStatus,states,training}=Participation;
   const $=id=>document.getElementById(id),api=window.Account;
   const modes=[
     ['活动','活动与日程',[
@@ -65,6 +65,7 @@ window.MemberDesk=(()=>{
     const buttons=new Map(),captions=new Map(),positions=[0,0,0,0],labels=new Map();
     let mode=0,active='',tool='',start=null,blockClick=false,locked=false,busy=false,version=0;
     let events=[],data={events:[],resources:[],notices:[]},signature='',loaded=false;
+    let trail=[],eventFilter='all',eventQuery='',recordFilter='all',faqQuery='',formDirty=false;
     const msg=(text='',bad=false,id='member-notice')=>{
       const area=$(id);
       area.hidden=!text;area.textContent=text;area.classList.toggle('bad',bad);
@@ -76,7 +77,10 @@ window.MemberDesk=(()=>{
       const tab=button(name,()=>selectMode(i,positions[i],false),'mode-button');
       tab.id='switch-mode-'+i;tab.dataset.mode=String(i);tab.setAttribute('role','tab');
       tab.setAttribute('aria-controls','shelf-'+i);
-      modesNav.push(tab);tabs.append(tab);dots.append(el('i'));
+      const dot=el('i');
+      dot.dataset.dot=String(i);
+      dot.onclick=()=>selectMode(i,positions[i],false);
+      modesNav.push(tab);tabs.append(tab);dots.append(dot);
       const page=el('section','','shelf');
       page.id='shelf-'+i;page.setAttribute('role','tabpanel');page.setAttribute('aria-labelledby',tab.id);
       for (const [j,[key,label,desc,light,tone]] of items.entries()) {
@@ -124,8 +128,20 @@ window.MemberDesk=(()=>{
     document.addEventListener('keydown',e=>{
       if (locked||lobby.hidden||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey) return;
       const key=e.key, pos=positions[mode],cols=innerWidth<=700?2:4;
+      if (e.target.matches?.('input,textarea,select')) return;
+      if (/^[1-4]$/.test(key)&&!e.target.closest?.('.desk-bar')) {
+        e.preventDefault();selectMode(Number(key)-1,undefined,true);return;
+      }
       if (key==='Enter'&&e.target===document.body) {
         e.preventDefault();pages[mode].children[pos].click();return;
+      }
+      const inConsole=e.target===document.body||stage.contains(e.target)||tabs.contains(e.target)||e.target===$('mode-prev')||e.target===$('mode-next');
+      if (!inConsole) return;
+      if (key==='Home'||key==='End') {
+        e.preventDefault();
+        if (modesNav.includes(e.target)) {selectMode(key==='Home'?0:3);modesNav[mode].focus();}
+        else highlight(key==='Home'?0:3,true);
+        return;
       }
       if (!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','PageUp','PageDown'].includes(key)) return;
       e.preventDefault();
@@ -155,14 +171,21 @@ window.MemberDesk=(()=>{
       start.dx=dx;blockClick=true;
       const offset=((mode===0&&dx>0)||(mode===3&&dx<0))?dx*.18:dx;
       track.classList.add('dragging');
-      if (!reduced.matches) track.style.transform='translate3d(calc('+(-100*mode)+'% + '+offset+'px),0,0)';
+      tabLine.classList.add('dragging');
+      if (!reduced.matches) {
+        track.style.transform='translate3d(calc('+(-100*mode)+'% + '+offset+'px),0,0)';
+        const progress=stage.clientWidth?Math.max(-0.85,Math.min(0.85,-offset/stage.clientWidth)):0;
+        tabLine.style.transform='translateX('+(100*(mode+progress))+'%)';
+      }
     }
     function finish(e) {
       if (start?.id!==e.pointerId) return;
       const dx=start.dx;
-      start=null;track.classList.remove('dragging');
-      const shift=e.type==='pointerup'&&Math.abs(dx)>Math.min(66,stage.clientWidth*.13)?-Math.sign(dx):0;
-      selectMode(Math.max(0,Math.min(3,mode+shift)));
+      start=null;track.classList.remove('dragging');tabLine.classList.remove('dragging');
+      if (dx) {
+        const shift=e.type==='pointerup'&&Math.abs(dx)>Math.min(66,stage.clientWidth*.13)?-Math.sign(dx):0;
+        selectMode(Math.max(0,Math.min(3,mode+shift)));
+      }
       setTimeout(()=>{blockClick=false;},80);
     }
     stage.addEventListener('pointermove',move);
@@ -189,7 +212,7 @@ window.MemberDesk=(()=>{
       return moves.flatMap((m,i)=>{
         if (m.type!=='lend'||!m.applicationId) return [];
         const left=m.qty-moves.filter(r=>r.type==='back'&&r.loan===i+1).reduce((s,r)=>s+r.qty,0);
-        return [{...m,left,index:i+1,name:ledger.items[m.item-1].name}];
+        return [{...m,left,index:i+1,name:ledger.items?.[m.item-1]?.name||'审批设备'}];
       });
     }
     function update() {
@@ -197,23 +220,33 @@ window.MemberDesk=(()=>{
       const available=events.filter(a=>a.day>=today());
       const taskRows=tasks.rows(),pending=taskRows.filter(r=>!r.submitted_at);
       const approved=approvedLoans(),loans=data.resources.filter(r=>loan(r)&&!r.closed_at).length+approved.filter(r=>r.left).length;
+      const overdue=data.resources.filter(r=>resourceStatus(r)==='逾期未还').length;
       const app=applications.rows(),requests=app.filter(r=>r.status==='pending').length;
       const notice=data.notices[0]?.body;
       $('bulletin-line').textContent=notice||'通知公告';
+      $('bulletin').title=notice||'查看通知公告';
+      $('bulletin').classList.toggle('has-notice',!!notice);
       $('console-date').textContent='工创中心　/　'+today().slice(5).replace('-',' 月 ')+' 日　星期'+'日一二三四五六'[new Date(today()).getUTCDay()];
       const values={events:available.length?available.length+' 场活动可查看':'等待新活动',scheduleme:schedule.length?schedule.length+' 场日程':'报名后在这里签到',
         learn:available.filter(training).length+' 场培训 · 学习资料',news:data.notices.length?data.notices.length+' 条公告':'查看最新动态',
-        reserve:data.resources.filter(r=>resourceStatus(r)==='已预约').length+' 项有效预约',borrow:loans?loans+' 笔待归还':'登记借用与归还',
+        reserve:data.resources.filter(r=>resourceStatus(r)==='已预约').length+' 项有效预约',
+        borrow:overdue?loans+' 笔待还 · 含 '+overdue+' 笔逾期':loans?loans+' 笔待归还':'登记借用与归还',
         records:(data.resources.length+approved.length)+' 条使用记录',requests:requests?requests+' 项待审批':'提交申请与查进度',
         missions:pending.length?pending.length+' 项待完成':'查看任务与提交',
         growth:data.events.filter(r=>r.checked_at).length+' 场已签到',library:'3 份离线学习单',
         guide:'入社步骤与注意事项',questions:faqs.length+' 个操作提示',feedback:'提出问题，查看回复',
         layout:book.get('layout')?'继续布置':'绘制场地平面图',estimate:book.get('estimate')?'继续试算':'按人数与单价试算'};
-      for (const [id,text] of Object.entries(values)) captions.get(id).textContent=text;
-      const rows=[['下一场',next?next.day.slice(5)+' '+next.starts+' · '+next.name:'暂无日程'],
-        ['待归还',loans?loans+' 笔仪器借用':'暂无借用'],['待完成',pending.length?pending.length+' 项任务':'暂无任务']];
+      for (const [id,text] of Object.entries(values)) {
+        captions.get(id).textContent=text;
+        captions.get(id).classList.toggle('overdue-note',id==='borrow'&&overdue>0);
+      }
+      const rows=[['下一场',next?next.day.slice(5)+' '+next.starts+' · '+next.name:'暂无日程',false],
+        ['待归还',overdue?loans+' 笔借用（含 '+overdue+' 逾期）':loans?loans+' 笔仪器借用':'暂无借用',overdue>0],
+        ['待完成',pending.length?pending.length+' 项任务':'暂无任务',false]];
       Array.from(lobby.querySelectorAll('[data-open]')).forEach((b,i)=>{
-        const [name,line]=rows[i];b.replaceChildren(el('small',name),el('b',line),el('i','›'));
+        const [name,line,warn]=rows[i];
+        const value=el('b',line,warn?'overdue-note':'');
+        b.replaceChildren(el('small',name),value,el('i','›'));
         b.onclick=()=>open(b.dataset.open,b);
       });
     }
@@ -222,7 +255,11 @@ window.MemberDesk=(()=>{
       for (const a of list) {
         const row=enrolled(a.id),status=row?.status;
         const full=a.day+'　'+a.starts+'–'+a.ends+'\n'+a.place+' · 名额 '+a.capacity+' 人';
-        const item=card(a.name+(status?' · '+states[status]:''),full,a.description);
+        const item=card(a.name,full,a.description,status?states[status]:'');
+        if (status==='joined'&&a.day>today())
+          item.append(el('p','已获得正式席位，活动当天（'+a.day.slice(5)+'）开放签到。','member-hint'));
+        else if (status==='waiting')
+          item.append(el('p','当前正在候补排队，有空位将按报名顺序自动递补。','member-hint'));
         const controls=el('div','','member-actions');
         const act=(text,code)=> {
           const b=button(text,()=>change(()=>api.enroll(a.id,code),()=>code==='join'?
@@ -239,36 +276,105 @@ window.MemberDesk=(()=>{
     function action(text,target) {
       return button(text,e=>open(target,e.currentTarget),'pill secondary');
     }
+    function pillBar(options,current,onSelect,label) {
+      const bar=el('div','','member-pills');
+      bar.setAttribute('role','group');bar.setAttribute('aria-label',label);
+      for (const [value,text] of options) {
+        const b=button(text,()=>onSelect(value),'');
+        b.dataset.filter=value;
+        b.setAttribute('aria-pressed',String(value===current));
+        bar.append(b);
+      }
+      return bar;
+    }
     function resourceForm(kind) {
       const take=kind==='loan',form=el('form','','service-form');
-      form.id='use-form';form.autocomplete='off';
+      form.id='use-form';form.autocomplete='off';formDirty=false;
+      const startDefault=now(), endDefault=addMinutes(startDefault,take?1440:60);
       form.append(el('p','按设备标牌登记，时间为北京时间。同一资产不能重复占用。需审批的项目请先发起设备申请。','fine'));
       for (const [k,name,type] of [['asset','资产编号','text'],['name',take?'仪器名称':'设备名称','text'],
             ['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
         const label=el('label',name),input=el('input');
         input.id='use-'+k;input.type=type;input.required=true;
-        if (k==='starts') input.value=now();
+        if (k==='starts') input.value=startDefault;
+        if (k==='ends') input.value=endDefault;
         if (type==='text') input.maxLength=k==='name'?60:40;
-        if (k==='asset') input.placeholder='字母、数字、点、短横线或下划线';
+        if (k==='asset') {
+          input.placeholder='字母、数字、点、短横线或下划线（如 EX-01）';
+          input.onblur=()=>{input.value=input.value.trim().toUpperCase();};
+        }
+        if (k==='name') input.placeholder=take?'例如：数字示波器':'例如：3D 打印机 A1';
         label.append(input);form.append(label);
       }
+      const presets=el('div','','duration-chips');
+      presets.append(el('span','快捷时长：','fine'));
+      for (const [mins,text] of (take?[[120,'+2 小时'],[1440,'+1 天'],[4320,'+3 天']]:[[60,'+1 小时'],[120,'+2 小时'],[240,'+4 小时']])) {
+        const p=button(text,()=>{
+          const s=$('use-starts').value||now();
+          $('use-starts').value=s;
+          $('use-ends').value=addMinutes(s,mins);
+          formDirty=true;msg();
+        },'duration-chip');
+        p.dataset.minutes=String(mins);
+        presets.append(p);
+      }
+      form.append(presets);
+      form.oninput=()=>{formDirty=true;};
       const submit=el('button',take?'登记借用':'确认预约','pill primary');
       submit.type='submit';submit.id='use-submit';
       form.append(submit);
       form.onsubmit=e=>{
         e.preventDefault();
-        const fields=Object.fromEntries(['asset','name','starts','ends'].map(k=>[k,$('use-'+k).value]));
-        change(()=>api.useResource({kind,...fields}),()=>take?'借用已登记。交还后请确认归还。':'已预约，可在「我的记录」核对。','records');
+        const asset=$('use-asset').value.trim().toUpperCase(), name=$('use-name').value.trim();
+        const starts=$('use-starts').value, ends=$('use-ends').value;
+        $('use-asset').value=asset;
+        if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)) {
+          $('use-asset').focus();return msg('资产编号请以字母或数字开头，仅含字母、数字、点、短横线或下划线。',true);
+        }
+        if (!name) {$('use-name').focus();return msg('请填写'+(take?'仪器':'设备')+'名称。',true);}
+        if (ends<=starts) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于'+(take?'借用':'开始')+'时间。',true);}
+        if (ends<=now()) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于当前北京时间。',true);}
+        formDirty=false;
+        change(()=>api.useResource({kind,asset,name,starts,ends}),()=>take?'借用已登记。交还后请确认归还。':'已预约，可在「我的记录」核对。','records');
       };
       content.append(form,action('我的记录','records'),button('需审批？发起设备申请',()=>apply('equipment')));
-      if (take) records(true);
+      if (take) {
+        const openCount=data.resources.filter(r=>loan(r)&&!r.closed_at).length+approvedLoans().filter(r=>r.left).length;
+        if (openCount) {
+          content.append(el('h3','当前待归还仪器（'+openCount+'）','section-sub'));
+          records(true);
+        }
+      }
     }
     function records(onlyOpen=false) {
-      if (!onlyOpen&&!data.resources.length&&!approvedLoans().length) content.append(el('p','还没有预约与借用记录。','empty-line'));
-      for (const r of data.resources) {
-        if (onlyOpen&&(r.closed_at||!loan(r))) continue;
-        const item=card(r.name+' · '+resourceStatus(r),(loan(r)?'仪器借用':'设备预约')+' / '+r.asset,
-          period(r)+(r.closed_at?' · '+stamp(r.closed_at)+' 办结':''));
+      const approved=approvedLoans();
+      const filterState=onlyOpen?'open':recordFilter;
+      const visibleResources=data.resources.filter(r=>{
+        const isOpen=!r.closed_at&&(loan(r)||r.ends>now());
+        if (onlyOpen) return !r.closed_at&&loan(r);
+        if (filterState==='open') return isOpen;
+        if (filterState==='done') return !isOpen;
+        return true;
+      });
+      const visibleApproved=approved.filter(r=>{
+        if (onlyOpen||filterState==='open') return !!r.left;
+        if (filterState==='done') return !r.left;
+        return true;
+      });
+      if (!onlyOpen) {
+        const total=data.resources.length+approved.length;
+        if (total) {
+          const openTotal=data.resources.filter(r=>!r.closed_at&&(loan(r)||r.ends>now())).length+approved.filter(r=>r.left).length;
+          content.append(pillBar([['all','全部（'+total+'）'],['open','进行中（'+openTotal+'）'],['done','已办结（'+(total-openTotal)+'）']],
+            recordFilter,v=>{recordFilter=v;draw();},'按记录状态筛选'));
+        }
+      }
+      if (!onlyOpen&&!visibleResources.length&&!visibleApproved.length)
+        content.append(el('p',(data.resources.length||approved.length)?'当前筛选下没有记录。':'还没有预约与借用记录。','empty-line'));
+      for (const r of visibleResources) {
+        const st=resourceStatus(r);
+        const item=card(r.name,(loan(r)?'仪器借用':'设备预约')+' / '+r.asset,
+          period(r)+(r.closed_at?' · '+stamp(r.closed_at)+' 办结':''),st);
         if (!r.closed_at&&(loan(r)||r.ends>now())) {
           const text=loan(r)?'确认归还':'取消预约';
           const end=button(text,()=>{
@@ -279,9 +385,8 @@ window.MemberDesk=(()=>{
         }
         content.append(item);
       }
-      for (const r of approvedLoans()) {
-        if (onlyOpen&&!r.left) continue;
-        const item=card(r.name+' · '+(r.left?'待归还 '+r.left+' 件':'已归还'),'工作簿 · 审批借用 '+r.on+' 至 '+r.due);
+      for (const r of visibleApproved) {
+        const item=card(r.name,'工作簿 · 审批借用 '+r.on+' 至 '+r.due,'',r.left?'待归还 '+r.left+' 件':'已归还');
         if (r.left&&r.on<=today()) item.append(button('归还剩余 '+r.left+' 件',()=>{
           if (!confirm('确定已归还 '+r.name+' 剩余的全部设备？')) return;
           const current=approvedLoans().find(x=>x.applicationId===r.applicationId);
@@ -303,6 +408,7 @@ window.MemberDesk=(()=>{
     }
     function draw() {
       content.replaceChildren();$('member-title').textContent=labels.get(active);
+      $('member-back').hidden=!trail.length;
       const tip=text=>content.append(el('p',text,'fine'));
       if (['events','scheduleme','learn'].includes(active)) {
         tip('北京时间 · 满员自动候补，空位按报名顺序递补。正式席位在活动当天开放签到。');
@@ -312,25 +418,52 @@ window.MemberDesk=(()=>{
         } else {
           const lessons=active==='learn';
           if (lessons) content.append(action('学习资料','library'),button('提交培训申请',()=>apply('training')));
-          eventList(events.filter(a=>a.day>=today()&&(!lessons||training(a))),lessons?'暂时没有新培训，可以先下载学习单。':'暂时没有新活动。');
+          const base=events.filter(a=>a.day>=today()&&(!lessons||training(a)));
+          let shownEvents=base;
+          if (!lessons&&base.length) {
+            const mine=a=>{const st=enrolled(a.id)?.status;return st==='joined'||st==='waiting'||st==='checked';};
+            const tools=el('div','','member-filter-bar');
+            tools.append(pillBar([['all','全部（'+base.length+'）'],['open','可报名'],['mine','已报名']],eventFilter,v=>{eventFilter=v;draw();},'按报名状态筛选'));
+            const qInput=el('input');
+            qInput.type='search';qInput.id='member-event-query';qInput.placeholder='搜索活动名称或地点';
+            qInput.setAttribute('aria-label','搜索活动名称或地点');qInput.value=eventQuery;
+            qInput.oninput=()=>{eventQuery=qInput.value;draw();const next=$('member-event-query');if (next) {next.focus();next.setSelectionRange(eventQuery.length,eventQuery.length);}};
+            tools.append(qInput);content.append(tools);
+            const kw=eventQuery.trim().toLowerCase();
+            shownEvents=base.filter(a=>(eventFilter==='all'||(eventFilter==='mine'?mine(a):!mine(a)))&&
+              (!kw||(a.name+' '+a.place+' '+a.description).toLowerCase().includes(kw)));
+          }
+          eventList(shownEvents,base.length?'当前筛选下没有匹配的活动。':lessons?'暂时没有新培训，可以先下载学习单。':'暂时没有新活动。');
         }
       } else if (active==='reserve'||active==='borrow') resourceForm(active==='reserve'?'booking':'loan');
       else if (active==='records') {
         records();content.append(action('预约设备','reserve'),action('借用仪器','borrow'));
       } else if (active==='news') {
-        if (!data.notices.length) tip('暂无公告。');
-        for (const n of data.notices) content.append(card('中心公告',stamp(n.posted_at),n.body));
-        for (const a of events.filter(a=>a.day>=today())) content.append(card('活动 · '+a.name,CloudView.brief(a),a.description));
-        for (const r of applications.rows().filter(r=>r.reviewed_at)) content.append(card(
-          (r.status==='approved'?'已通过':'已驳回')+' · '+(r.fields.name||r.fields.place),stamp(r.reviewed_at),r.opinion));
+        const upcomingEvents=events.filter(a=>a.day>=today());
+        const reviewed=applications.rows().filter(r=>r.reviewed_at);
+        if (!data.notices.length&&!upcomingEvents.length&&!reviewed.length)
+          content.append(el('p','暂时没有新公告、近期活动或审批动态。','empty-line'));
+        else if (!data.notices.length) tip('暂无中心公告，以下为近期活动与审批动态。');
+        for (const n of data.notices) content.append(card('中心公告',stamp(n.posted_at),n.body,'中心公告'));
+        for (const a of upcomingEvents) content.append(card(a.name,CloudView.brief(a),a.description,training(a)?'培训':'活动'));
+        for (const r of reviewed) content.append(card(
+          r.fields.name||r.fields.place,stamp(r.reviewed_at),r.opinion,r.status==='approved'?'已通过':'已驳回'));
         content.append(action('查看日程','scheduleme'),action('查看申请','requests'));
       } else if (active==='growth') {
         const done=data.events.filter(r=>r.checked_at),learned=done.filter(r=>training(r.activity));
         const count=data.resources.filter(loan).length+approvedLoans().length;
-        content.append(card('已参加 '+done.length+' 场 · 其中培训 '+learned.length+' 场','借用 '+count+' 次 · 工作簿中有 '+(book.get('ledger')?.approvals?.length||0)+' 项获批记录'));
+        const approvalsCount=book.get('ledger')?.approvals?.length||0;
+        const grid=el('dl','','growth-grid');
+        for (const [k,v] of [['已签到活动',done.length+' 场'],['培训带练',learned.length+' 场'],['仪器借用',count+' 次'],['获批记录',approvalsCount+' 项']]) {
+          const cell=el('div');cell.append(el('dt',k),el('dd',v));grid.append(cell);
+        }
+        content.append(grid,el('p','已参加 '+done.length+' 场 · 其中培训 '+learned.length+' 场 · 借用 '+count+' 次','fine'));
         tip('活动按本人签到计，包含已撤下场次。借用含工作簿中的审批借单，不计设备预约。');
-        for (const r of data.events) content.append(card(r.activity.name+' · '+states[r.status],r.activity.day,
-          r.checked_at?'签到 '+stamp(r.checked_at):'报名 '+stamp(r.joined_at)));
+        if (!data.events.length) {
+          content.append(el('p','还没有参与记录。去活动大厅报名并签到，点亮你的第一条成长记录。','empty-line'),action('去活动大厅','events'));
+        }
+        for (const r of data.events) content.append(card(r.activity.name,r.activity.day,
+          r.checked_at?'签到 '+stamp(r.checked_at):'报名 '+stamp(r.joined_at),states[r.status]));
         content.append(action('借用明细','records'),action('查看任务','missions'));
       } else if (active==='guide') {
         for (const [i,line] of syllabus[0].slice(1).entries()) content.append(card(['01　核对要求','02　选择活动','03　现场报到'][i],line));
@@ -342,10 +475,21 @@ window.MemberDesk=(()=>{
           node.append(button('下载学习单 · TXT',()=>download(i)));content.append(node);
         });
       } else if (active==='questions') {
-        for (const [title,answer] of faqs) {
-          const node=el('details','','service-card');node.append(el('summary',title),el('p',answer));content.append(node);
+        const qInput=el('input');
+        qInput.type='search';qInput.id='faq-search';qInput.placeholder='输入关键词筛选问题（如：候补、预约、隐私）';
+        qInput.setAttribute('aria-label','筛选常见问题');qInput.value=faqQuery;
+        qInput.className='member-search';
+        qInput.oninput=()=>{faqQuery=qInput.value;draw();const next=$('faq-search');if (next) {next.focus();next.setSelectionRange(faqQuery.length,faqQuery.length);}};
+        content.append(qInput);
+        const kw=faqQuery.trim().toLowerCase();
+        const hits=faqs.filter(([t,a])=>!kw||(t+' '+a).toLowerCase().includes(kw));
+        if (!hits.length) content.append(el('p','没有匹配的常见问题，可以直接提交反馈给负责人。','empty-line'));
+        for (const [title,answer] of hits) {
+          const node=el('details','','service-card');
+          if (kw) node.open=true;
+          node.append(el('summary',title),el('p',answer));content.append(node);
         }
-        content.append(action('还有问题？提交反馈','feedback'));
+        content.append(action('入社指南','guide'),action('学习资料','library'),action('还有问题？提交反馈','feedback'));
       } else if (active==='feedback') {
         content.append(card('把问题交给负责人','以「其他」申请提交，不会公开展示。在申请中心查看进度和回复。'),
           button('撰写反馈',()=>apply('other',{name:'反馈建议'}),'pill primary'),action('查看回复','requests'));
@@ -397,10 +541,16 @@ window.MemberDesk=(()=>{
       document.title=tool?labels.get(id)+' · 工创中心':'我的工作台 · 工创中心';
       history.replaceState(null,'',location.pathname+(id?'#'+id:''));
     }
-    function open(id,origin=buttons.get(id)) {
+    function open(id,origin=buttons.get(id),fromBack=false) {
       if (locked||busy||!buttons.has(id)) return;
-      closeDetail();
-      active=id;msg();
+      const inPlace=box.open&&!['estimate','layout','requests','missions'].includes(id);
+      if (inPlace) {
+        if (!fromBack&&active&&active!==id) trail.push(active);
+      } else {
+        trail=[];
+        closeDetail();
+      }
+      active=id;msg();formDirty=false;
       const index=modes.findIndex(m=>m[2].some(r=>r[0]===id));
       selectMode(index,modes[index][2].findIndex(r=>r[0]===id));
       let target=box;
@@ -414,6 +564,12 @@ window.MemberDesk=(()=>{
       } else if (id==='requests'||id==='missions') {
         $(id==='requests'?'apply-open':'my-tasks').click();
         target=$(id==='requests'?'apply-box':'my-box');
+      } else if (inPlace) {
+        draw();box.scrollTop=0;$('member-title').focus();refresh();
+        if (!reduced.matches&&content.animate)
+          content.animate([{opacity:.4,transform:'translate3d('+(fromBack?-10:10)+'px,0,0)'},{opacity:1,transform:'none'}],
+            {duration:220,easing:'cubic-bezier(.18,.78,.2,1)'});
+        return;
       } else {
         draw();box.showModal();box.scrollTop=0;refresh();
       }
@@ -429,11 +585,18 @@ window.MemberDesk=(()=>{
       if (!id) {closeDetail();return;}
       open(id);
     }
+    $('member-back').onclick=()=>{const prev=trail.pop();if (prev) open(prev,buttons.get(prev),true);};
     $('member-refresh').onclick=()=>{msg();applications.refresh();refresh(true);};
     $('member-close').onclick=()=>box.close();
+    box.addEventListener('click',e=>{
+      if (e.target!==box||busy||formDirty) return;
+      const r=box.getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) box.close();
+    });
     $('bulletin-icon').innerHTML=icon(3);
     $('bulletin').onclick=()=>open('news',$('bulletin'));
     for (const id of ['my-box','apply-box','member-box']) $(id).addEventListener('close',()=>{
+      if (id==='member-box') {trail=[];formDirty=false;}
       if (locked||tool||document.querySelector('dialog[open]')) return;
       history.replaceState(null,'',location.pathname);
       update();highlight(positions[mode],true);

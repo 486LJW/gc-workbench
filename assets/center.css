@@ -78,6 +78,11 @@
 #publish-form>label+label,.publish-fields,#target-picker,#submission,#my-receipt{margin-top:18px}
 .publish-fields{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
 #target-picker{background:var(--wash);border-radius:15px;padding:12px}
+.target-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.target-tools input{flex:1 1 180px}
+.char-count{text-align:right;margin-top:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.char-count.near{color:var(--amber);font-weight:600}
+.char-count.full{color:var(--danger);font-weight:650}
 #target-query{margin-top:0}
 #target-list{max-height:164px;overflow:auto;margin-top:6px;overscroll-behavior:contain}
 #target-list label{display:flex;align-items:center;gap:10px;padding:9px 5px;font-weight:400;cursor:pointer}

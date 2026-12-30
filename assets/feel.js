@@ -25,7 +25,8 @@
     transition-property:transform,opacity!important;transition-duration:.36s,.18s!important;transition-timing-function:${spring},ease-out!important;
   }
   @media (hover:hover) and (pointer:fine) {
-    html:not([data-gc-fx=off]) body :is(button:not(#reveal),a[href],summary,[role=tab]):not(:disabled,:active,[data-gc-down],.skip):hover{transform:translate3d(0,-1.5px,0)}
+    html:not([data-gc-fx=off]) body :is(button:not(#reveal,.mode-button,.launch-card),a[href],summary,[role=tab]:not(.mode-button)):not(:disabled,:active,[data-gc-down],.skip):hover{transform:translate3d(0,-1.5px,0)}
+    html:not([data-gc-fx=off]) body :is(.segments button,.templates button):not(:active,[data-gc-down]):hover{transform:none}
     html:not([data-gc-fx=off]) body :is(.tool-list a,.item,.book-pick,.book-metric):not(:active,[data-gc-down]):hover{transform:translate3d(0,-3px,0) scale(1.006)}
   }
   html:not([data-gc-fx=off]) body :is(${control}):not(:disabled):is(:active,[data-gc-down]){
@@ -119,7 +120,7 @@
       const button=e.target.closest?.('button,[role=tab]');
       if (button?.getAttribute('role')==='switch') animate(button,[{transform:'scale(.9)'},{transform:'scale(1.04)'},{transform:'none'}],260);
       const nav=button?.closest('.choices,.panels,.segments,.tabs,.seg,[role=tablist]');
-      if (!nav) return;
+      if (!nav||nav.querySelector('.tab-line')) return;
       const old=nav.querySelector('button[aria-pressed=true],button[aria-selected=true],button.active,button.on');
       if (!old||old===button) return;
       const a=old.getBoundingClientRect();

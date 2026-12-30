@@ -21,11 +21,13 @@
 .mode-button{font-size:16px;color:#44586b;font-weight:650;min-height:42px;border-radius:36px}
 .mode-button[aria-selected=true]{color:var(--sea)}
 .tab-line{position:absolute;top:5px;left:5px;bottom:5px;width:calc(25% - 2.5px);background:white;border-radius:36px;box-shadow:0 2px 5px #23314724;z-index:-1;transition:transform .44s cubic-bezier(.21,1.32,.3,1)}
+.tab-line.dragging{transition:none}
 .console-title,.console-foot{justify-content:space-between;gap:18px}
 .console-title{margin-top:clamp(32px,6.4vh,78px)}
 .console-title h1{font-weight:800;font-size:clamp(29px,3.1vw,45px);letter-spacing:-.045em;line-height:1.28;margin-top:5px}
 #console-date{color:var(--quiet);font-size:14px;font-weight:600}
-#bulletin{gap:10px;max-width:38%;font-size:15px;color:#374f62}
+#bulletin{gap:10px;max-width:42%;font-size:15px;color:#374f62;background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 14px 5px 6px;box-shadow:0 2px 6px #172b420c;min-height:42px}
+#bulletin.has-notice{border-color:#f0be7a;background:#fffbf3}
 #bulletin-icon{display:grid;place-items:center;border-radius:50%;background:#f09019;width:30px;height:30px;flex:none}
 #bulletin-icon svg{width:23px}
 #bulletin-line,.shortcuts b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -49,7 +51,7 @@
 .console-foot{font-size:14px;color:var(--quiet);min-height:38px;position:relative}
 #selection{font-weight:600}
 #mode-dots{position:absolute;inset-inline-start:50%;transform:translateX(-50%);gap:7px}
-#mode-dots i{width:8px;height:8px;border-radius:10px;background:#bdcdd6;transition:width .3s}
+#mode-dots i{width:8px;height:8px;border-radius:10px;background:#bdcdd6;transition:width .3s,background-color .25s;cursor:pointer}
 #mode-dots .on{background:#00838e;width:23px}
 .keytips kbd{display:inline-block;padding:0 5px;min-width:25px;border-radius:6px;background:#fff;border:1px solid #b8c9d4;box-shadow:0 1px 0 #aabac7;text-align:center;margin-right:3px}
 .swipetip{display:none}
@@ -61,13 +63,41 @@
 .shortcuts i{grid-row:1/3;grid-column:2;color:#437082;font:24px Arial}
 #member-state{margin:20px var(--pad);color:var(--danger)}
 #member-box{width:min(600px,100% - 28px);max-height:85dvh;padding:clamp(18px,3.1vw,36px);border-radius:28px;overflow-y:auto}
+.member-head-left{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+#member-back{color:var(--sea);min-height:36px;padding-inline:2px}
 #member-title:focus{outline:none}
 #member-box h2{font-size:clamp(20px,3vw,27px);letter-spacing:-.03em}
 #member-box .center-head,#service-admin .center-head{flex-wrap:wrap;gap:6px}
 #member-box .center-tools{gap:8px}
 #member-box .pill.primary,#post-notice .primary{background:#006f7c}
 #member-content>.pill{margin:12px 12px 8px 0}
+.overdue-note{color:var(--danger)!important;font-weight:650}
 .service-card{padding:17px 19px;margin-top:14px;background:#f2f6f8;border-radius:17px;overflow-wrap:anywhere}
+.service-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.member-chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:620;white-space:nowrap;flex:none}
+.member-chip.joined{background:#dff4f6;color:#005c66}
+.member-chip.waiting{background:var(--cream);color:var(--amber)}
+.member-chip.checked{background:#def7ed;color:var(--green)}
+.member-chip.overdue{background:var(--pink);color:var(--danger)}
+.member-chip.notice{background:var(--tint);color:var(--link)}
+.member-chip.muted{background:#e5ebf0;color:#44586b}
+.member-hint{font-size:13px;color:#005c66;margin-top:8px;font-weight:550}
+.member-filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 4px}
+.member-pills{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.member-filter-bar .member-pills{margin:0}
+.member-pills button{font-size:13px;font-weight:600;padding:6px 12px;min-height:34px;border-radius:999px;background:#eef3f7;color:#2f4558}
+.member-pills button[aria-pressed=true]{background:var(--sea);color:#fff}
+.member-filter-bar input,.member-search{flex:1 1 180px;min-height:38px;padding:0 12px;font-size:14px;border-radius:12px;border:1px solid var(--field);background:#fff;color:var(--ink)}
+.member-search{width:100%;margin:10px 0 2px}
+.duration-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:-2px}
+.duration-chip{font-size:13px;font-weight:600;padding:5px 12px;min-height:32px;border-radius:999px;background:#eef3f7;color:#2f4558}
+.section-sub{font-size:16px;font-weight:680;margin:18px 0 2px;color:var(--navy)}
+.growth-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:8px 0 12px}
+.growth-grid>div{background:#eef5f8;border-radius:15px;padding:12px 14px}
+.growth-grid dt{font-size:12px;color:#44586b;font-weight:600}
+.growth-grid dd{font-size:21px;font-weight:720;color:#005c66;margin-top:4px;letter-spacing:-.02em}
+.service-tools{display:grid;gap:12px;margin:10px 0 4px}
+#service-filter{flex-wrap:wrap}
 .service-card p{font-size:15px;white-space:pre-wrap;margin-top:6px;color:#384c60}
 .service-card strong, .service-card summary{font-size:17px;font-weight:680}
 .service-card .service-extra{font-size:14px;color:#44586b}
@@ -98,9 +128,10 @@
   .mode-button{font-size:15px;min-height:35px}
   .console-title{margin-top:22px;gap:5px}
   #console-date{font-size:12px;white-space:nowrap}
-  #bulletin{max-width:33%;font-size:13px;gap:6px}
+  #bulletin{max-width:44%;font-size:13px;gap:6px;padding:3px 9px 3px 4px;min-height:34px}
   #bulletin-icon{width:25px;height:25px}
   #bulletin-icon svg{width:19px}
+  .growth-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .shelf{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:24px;gap:19px}
   .caption{padding:9px 11px}
   .caption b{font-size:16px}
@@ -125,7 +156,8 @@
   .personal .desk-bar,.personal .desk-bar:has(.mode:not([hidden])){padding:4px 10px;gap:0 7px}
   .caption{padding:8px}
   .caption small{font-size:11px}
-  #bulletin-line{max-width:54px}
+  #bulletin{max-width:46%}
+  #bulletin-line{max-width:88px}
 }
 @media(prefers-reduced-motion:reduce){
   .shelf[inert]>.launch-card{display:none}

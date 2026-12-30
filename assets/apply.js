@@ -256,7 +256,21 @@ window.ApplyCenter=(()=>{
         if (k==='qty') {input.min=1;input.max=99999;input.step=1;}
         if (k==='amount') {input.min='0.01';input.step='0.01';input.max='99999999.99';input.inputMode='decimal';}
         if (t==='room'&&input.type==='time') {input.min='08:00';input.max='20:00';input.step='3600';}
-        input.value=values[k]||'';label.append(input);fields.append(label);
+        input.value=values[k]||'';label.append(input);
+        if (['purpose','note'].includes(k)) {
+          const max=input.maxLength, counter=el('span',input.value.length+' / '+max,'char-count');
+          counter.id='apply-'+k+'-count';
+          const sync=()=>{
+            const len=input.value.length;
+            counter.textContent=len+' / '+max;
+            counter.classList.toggle('near',len>=Math.floor(max*.85)&&len<max);
+            counter.classList.toggle('full',len>=max);
+          };
+          input.addEventListener('input',sync);
+          sync();
+          label.append(counter);
+        }
+        fields.append(label);
       }
       if (t==='room') fields.append(el('p','场地以整点预约，开放时段为 08:00 至 20:00。','wide fine'));
     }
@@ -271,7 +285,8 @@ window.ApplyCenter=(()=>{
     async function change(action,text) {
       if (busy||stopped) return;
       busy=true;version++;
-      for (const node of box.querySelectorAll('button,input,select,textarea')) node.disabled=true;
+      const lockedNodes=Array.from(box.querySelectorAll('button,input,select,textarea')).filter(n=>!n.disabled);
+      for (const node of lockedNodes) node.disabled=true;
       message('正在保存…');
       try {
         const item=await action();
@@ -285,7 +300,7 @@ window.ApplyCenter=(()=>{
         }
       } finally {
         busy=false;
-        for (const node of box.querySelectorAll(':disabled')) node.disabled=false;
+        for (const node of lockedNodes) if (node.isConnected) node.disabled=false;
         if (!stopped) refresh();
       }
     }
@@ -445,9 +460,18 @@ window.ApplyCenter=(()=>{
       }
       draw();
     };
+    const opinionCount=$('review-opinion-count');
+    const syncOpinionCount=()=>{
+      if (!opinionCount) return;
+      const len=opinion.value.length;
+      opinionCount.textContent=len+' / 1000';
+      opinionCount.classList.toggle('near',len>=850&&len<1000);
+      opinionCount.classList.toggle('full',len>=1000);
+    };
+    opinion.addEventListener('input',syncOpinionCount);
     function prepare(title) {
       $('review-heading').textContent=title;
-      reviewing=[];panel.replaceChildren();opinion.value='';form.hidden=true;
+      reviewing=[];panel.replaceChildren();opinion.value='';syncOpinionCount();form.hidden=true;
       info('review-error');
       approve.hidden=reject.hidden=false;
       approve.textContent='通过';reject.textContent='驳回';
@@ -484,8 +508,13 @@ window.ApplyCenter=(()=>{
     $('batch-approve').onclick=()=>batch('approved');
     $('batch-reject').onclick=()=>batch('rejected');
     $('review-close').onclick=()=>{if (!busy) box.close();};
+    box.addEventListener('click',e=>{
+      if (e.target!==box||busy||(!form.hidden&&opinion.value.trim())) return;
+      const r=box.getBoundingClientRect();
+      if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) box.close();
+    });
     box.addEventListener('cancel',e=>{if (busy) e.preventDefault();});
-    box.addEventListener('close',()=>{if (box.open) return; opening++;reviewing=[];opinion.value='';panel.replaceChildren();});
+    box.addEventListener('close',()=>{if (box.open) return; opening++;reviewing=[];opinion.value='';syncOpinionCount();panel.replaceChildren();});
     form.onsubmit=async e=>{
       e.preventDefault();
       if (busy||stopped||!reviewing.length||!e.submitter||e.submitter.hidden) return;

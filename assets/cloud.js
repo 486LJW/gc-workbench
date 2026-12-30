@@ -289,6 +289,11 @@ function setupDeskCloud(desk,actor,verify) {
     if (copies.length&&!cacheIssue&&!corrupt) alertUser('');
   };
   $('sync-close').onclick=()=>$('sync-box').close();
+  $('sync-box').addEventListener('click',e=>{
+    if (e.target!==$('sync-box')||busy) return;
+    const r=$('sync-box').getBoundingClientRect();
+    if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('sync-box').close();
+  });
   $('sync-download').onclick=()=>{if (last&&!locked) download(last);};
   $('version-download').onclick=()=>{
     if (locked) return;
@@ -299,6 +304,7 @@ function setupDeskCloud(desk,actor,verify) {
     if (busy||locked||corrupt||!known||deferred) return;
     if (dispatch.editing()) {
       $('sync-state').textContent='请先提交或取消当前编辑，再新建工作簿。';
+      $('sync-state').classList.add('sync-bad');
       return;
     }
     if (!window.confirm('新建后将按当前开关同步新工作簿，原件仅在本机保留。确定继续？')) return;
@@ -729,6 +735,11 @@ function setupDispatch(desk,protectedError) {
     $('history-box').showModal();
   };
   $('history-close').onclick=()=>$('history-box').close();
+  $('history-box').addEventListener('click',e=>{
+    if (e.target!==$('history-box')) return;
+    const r=$('history-box').getBoundingClientRect();
+    if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('history-box').close();
+  });
   return {refresh,bookChanged,editing:lockedTool,lock(){
     locked=true;epoch++;
     clearTimeout(reconcileTimer);

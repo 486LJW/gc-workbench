@@ -147,11 +147,22 @@
             <header class="center-head"><h3>报名签到与设备借还</h3><button id="service-refresh" class="text-action" type="button">刷新记录</button></header>
             <p class="fine">成员在工作台提交的记录直接列在这里。按北京时间显示。原工具中手工录入的名单仍留在各自的工作簿。</p>
             <p id="service-status" class="notice" role="status" hidden></p>
-            <label>查找成员、活动或资产编号<input type="search" id="service-query" maxlength="100"></label>
+            <p id="service-summary" class="fine" role="status"></p>
+            <div class="service-tools">
+              <div class="segments" id="service-filter" role="group" aria-label="按记录类型筛选">
+                <button type="button" data-service-kind="all" aria-pressed="true">全部</button>
+                <button type="button" data-service-kind="event" aria-pressed="false">活动报名</button>
+                <button type="button" data-service-kind="booking" aria-pressed="false">设备预约</button>
+                <button type="button" data-service-kind="loan" aria-pressed="false">仪器借还</button>
+                <button type="button" data-service-kind="overdue" aria-pressed="false">逾期未还</button>
+              </div>
+              <label>查找成员、活动或资产编号<input type="search" id="service-query" maxlength="100" placeholder="邮箱、活动名或资产编号"></label>
+            </div>
             <div id="service-records"></div>
             <h3>通知公告</h3>
             <form id="post-notice">
-              <label>公告正文<textarea id="post-body" maxlength="1000" rows="3" required></textarea></label>
+              <label>公告正文<textarea id="post-body" maxlength="1000" rows="3" required placeholder="填写要向全体成员展示的通知"></textarea></label>
+              <p class="char-count" id="post-body-count" aria-live="polite">0 / 1000</p>
               <button type="submit" class="pill primary">发布公告</button>
             </form>
             <div id="posted-list"></div>
@@ -161,17 +172,18 @@
           <div class="center-head"><h2 id="event-heading">发布活动</h2>
             <button type="button" class="dismiss" id="event-cancel" aria-label="取消编辑">×</button></div>
           <form id="event-form" autocomplete="off">
-            <label>活动名称<input id="event-name" required maxlength="40"></label>
+            <label>活动名称<input id="event-name" required maxlength="40" placeholder="例如：电路焊接入门带练"></label>
+            <p id="event-kind-hint" class="fine" hidden></p>
             <label>活动日期<input id="event-day" type="date" min="1000-01-01" max="9999-12-31" required></label>
             <div class="cloud-fields">
               <label>开始（北京）<input id="event-starts" type="time" required></label>
               <label>结束（北京）<input id="event-ends" type="time" required></label>
             </div>
             <div class="cloud-fields">
-              <label>场地<input id="event-place" required maxlength="60"></label>
-              <label>名额（人）<input id="event-capacity" type="number" min="1" max="99999" required></label>
+              <label>场地<input id="event-place" required maxlength="60" placeholder="例如：工创中心 B201"></label>
+              <label>名额（人）<input id="event-capacity" type="number" min="1" max="99999" required placeholder="例如：20"></label>
             </div>
-            <label>活动说明（选填）<textarea id="event-description" rows="3" maxlength="2000"></textarea></label>
+            <label>活动说明（选填）<textarea id="event-description" rows="3" maxlength="2000" placeholder="补充活动内容、注意事项或携带物品"></textarea></label>
             <p id="event-source" class="fine"></p>
             <p class="notice" id="event-error" role="alert" hidden></p>
             <div class="actions"><button type="submit" id="event-save" class="pill primary">确认发布</button></div>
@@ -327,6 +339,7 @@
             <p class="notice bad" id="review-error" role="alert" hidden></p>
             <form id="review-form" hidden autocomplete="off">
               <label>审批意见<span class="field-hint">（选填，成员可见）</span><textarea id="review-opinion" maxlength="1000" rows="3"></textarea></label>
+              <p class="char-count" id="review-opinion-count" aria-live="polite">0 / 1000</p>
               <div class="request-footer">
                 <button class="pill secondary" id="review-reject" type="submit" value="rejected">驳回</button>
                 <button class="pill primary" id="review-approve" type="submit" value="approved">通过</button>
@@ -341,12 +354,17 @@
       <form id="publish-form" autocomplete="off">
         <label>任务标题<input id="task-title" required maxlength="80" placeholder="填写要完成的事项"></label>
         <label>任务说明<textarea id="task-description" rows="4" required maxlength="2000" placeholder="写清完成要求和提交方式"></textarea></label>
+        <p class="char-count" id="task-description-count" aria-live="polite">0 / 2000</p>
         <div class="publish-fields">
           <label>截止时间<span class="field-hint">（本机时间）</span><input id="task-deadline" type="datetime-local" required></label>
           <label>面向对象<select id="task-scope"><option value="all">全部成员</option><option value="selected">指定成员</option></select></label>
         </div>
         <div id="target-picker" hidden>
-          <input type="search" id="target-query" aria-label="搜索可选成员" placeholder="按成员邮箱查找">
+          <div class="target-tools">
+            <input type="search" id="target-query" aria-label="搜索可选成员" placeholder="按成员邮箱查找">
+            <button type="button" class="text-action" id="target-select-all">全选匹配</button>
+            <button type="button" class="text-action" id="target-clear-all">清空已选</button>
+          </div>
           <div id="target-list" role="group" aria-label="指定成员"></div>
         </div>
         <p class="fine" id="audience-count" role="status"></p>

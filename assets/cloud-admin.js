@@ -214,6 +214,8 @@ function setupCloudAdmin(verify,applications) {
     if (!model) return;
     page=index;
     const n=Number($('book-category').value);
+    for (const b of $('book-metrics').querySelectorAll('.book-metric'))
+      b.setAttribute('aria-pressed',String(Number(b.dataset.group)===n));
     const search=$('book-keyword').value.trim().toLowerCase();
     const matches=model.records.filter(r=>(n<0||r.group===n)&&r.search.includes(search));
     const list=$('book-records'), pager=$('book-pages'), size=20;
@@ -265,7 +267,9 @@ function setupCloudAdmin(verify,applications) {
       all.value='-1'; selector.append(all);
       for (const [i,group] of model.groups.entries()) {
         const opt=el('option',group); opt.value=String(i); selector.append(opt);
-        const metric=action('',()=>{selector.value=String(i);records();},'book-metric');
+        const metric=action('',()=>{selector.value=selector.value===String(i)?'-1':String(i);records();},'book-metric');
+        metric.dataset.group=String(i);
+        metric.setAttribute('aria-pressed','false');
         metric.append(el('b',group),el('span',model.totals[i]));
         $('book-metrics').append(metric);
       }
@@ -288,12 +292,26 @@ function setupCloudAdmin(verify,applications) {
     } catch(e) { if (ticket===reading) problem('books-notice',e); }
     finally { if (ticket===reading) $('book-download').disabled=false; }
   };
-  $('book-search').oninput=()=>{clearBook();roster();};
+  $('book-search').oninput=()=>{
+    const query=$('book-search').value.trim().toLowerCase();
+    if (picked && !accounts.some(row=>row.user_id===picked && row.email.toLowerCase().includes(query))) clearBook();
+    roster();
+  };
   $('book-category').onchange=$('book-keyword').oninput=()=>records();
   const fields=['name','day','starts','ends','place','capacity','description'];
+  const syncEventHint=()=>{
+    const hint=$('event-kind-hint');
+    if (!hint) return;
+    const isTraining=/培训|带练/.test($('event-name').value);
+    hint.hidden=!isTraining;
+    hint.textContent=isTraining?'提示：名称含「培训」或「带练」，发布后将自动同步到成员端「培训带练」区。':'';
+  };
+  $('event-name').addEventListener('input',syncEventHint);
   function edit(row=null) {
     editing=row;
-    for (const key of fields) $('event-'+key).value=row?.[key]??'';
+    const todayBeijing=new Date(Date.now()+28800000).toISOString().slice(0,10);
+    for (const key of fields) $('event-'+key).value=row?.[key]??(key==='day'?todayBeijing:'');
+    syncEventHint();
     $('event-heading').textContent=row?'编辑活动':'发布活动';
     $('event-source').textContent=row?code(row)+' · 保存后成员工作簿将自动更新，已登记的名单和收支保留。':'每场活动使用固定编号。活动时间按北京时间填写，结束须在当日。';
     $('event-save').textContent=row?'保存修改':'确认发布';
@@ -306,8 +324,12 @@ function setupCloudAdmin(verify,applications) {
     ev.preventDefault();
     const btn=$('event-save');
     if (btn.disabled || active!=='activities') return;
-    btn.disabled=$('event-cancel').disabled=true;
     const changes=Object.fromEntries(fields.map(key=>[key,$('event-'+key).value]));
+    if (changes.starts && changes.ends && changes.starts>=changes.ends) {
+      $('event-ends').focus();
+      return say('event-error','结束时间须晚于开始时间（北京时间）。',true);
+    }
+    btn.disabled=$('event-cancel').disabled=true;
     changes.capacity=Number(changes.capacity);
     say('event-error');
     try {

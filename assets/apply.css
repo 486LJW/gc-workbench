@@ -25,6 +25,9 @@
   .sheet :is(select,input,textarea),.review-filters :is(input,select){display:block;margin-top:7px;width:100%;font-size:16px;min-width:0;max-width:100%;min-height:45px;font-family:inherit;border:1px solid #848e9c;border-radius:13px;background-color:#fff;padding-inline:12px;font-weight:400;color:var(--ink)}
   .sheet textarea{padding-block:10px;min-height:66px}
   .sheet textarea[rows="3"]{min-height:88px}
+  .sheet .char-count{display:block;text-align:right;margin-top:4px;font-size:12px;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+  .sheet .char-count.near{color:var(--amber);font-weight:600}
+  .sheet .char-count.full{color:var(--danger);font-weight:650}
   .apply-fields,.review-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
   .apply-fields .wide{grid-column:1/-1}
   .review-filters{grid-template-columns:1fr 1fr 1.35fr 1.2fr 1.2fr 1.6fr;gap:12px}
