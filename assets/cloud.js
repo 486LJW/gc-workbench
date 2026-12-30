@@ -338,7 +338,8 @@ function setupDeskCloud(desk,actor,verify) {
     if (e.key===pref && !locked) {auto.checked=e.newValue!=='off';schedule();}
   });
   setInterval(()=>{if (received&&!locked&&!document.hidden&&!corrupt&&!deferred) dispatch.refresh();},15000);
-  return {ready,refresh,offline(){
+  return {ready,refresh,canMerge:()=>received&&known&&!locked&&!busy&&!corrupt&&!deferred&&!dispatch.editing(),
+    offline(){
     if (locked||busy) return;
     problem='网络中断，请检查网络连接。';
     known=false;

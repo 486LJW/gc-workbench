@@ -64,7 +64,8 @@ window.LiveDesk=(()=>{
       calendar:'后台活动会自动显示。自办活动请先打开「学期与场次」，再登记报名或签到。',
       event:'查看后台通知，或点「编辑活动」制作本地活动页，核对后导出或打印。',
       room:'点「配置场地」登记房间和容量，按日期选择空档预约。',
-      estimate:'按实际人数、单价和数量添加费用项目，核实后可转为预算。'
+      estimate:'按实际人数、单价和数量添加费用项目，核实后可转为预算。',
+      ledger:'在正式账本登记借还。申请获批的设备借单可办理归还，领用明细单独列出。'
     };
     for (const t of catalog) if (hints[t.id]) t.how=hints[t.id];
   }
@@ -143,6 +144,16 @@ else {
       html=html.replaceAll('恢复示例','载入示例数据');
     }
     if (key==='ledger') {
+      change('</main>', '<section id="issue-log" hidden><h2>物资领用</h2></section></main>');
+      change("const books = {demo:", `const issueLog=document.getElementById('issue-log');
+for (const row of desk.get('ledger')?.issues||[]) {
+  const line=document.createElement('p');
+  line.textContent=row.on+' · '+row.name+' × '+row.qty+' · '+row.purpose;
+  issueLog.append(line);
+  issueLog.hidden=false;
+}
+const books = {demo:`);
+      change('</head>', '<style>#issue-log{background:var(--gc-paper);border-radius:18px;margin:18px 0;padding:20px;overflow-wrap:anywhere}#issue-log h2{font-size:18px}#issue-log p{padding:12px 0;border-top:1px solid var(--gc-well)}</style></head>');
       change("      raw=JSON.stringify(next);\n      desk.storage.setItem(prefix+name,raw);","      if(name==='demo'){raw=JSON.stringify(next);desk.storage.setItem(prefix+name,raw);}");
       change("    desk.storage.setItem(prefix+'active',name);","    if(name==='demo'||desk.storage.getItem(prefix+'active')) desk.storage.setItem(prefix+'active',name);");
       change('含演示记录，可试用借出与归还','载入示例数据，试用借出与归还');

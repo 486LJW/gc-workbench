@@ -33,7 +33,7 @@ function cloudRecords(raw) {
     "A22": "案例回课与三方复盘"
 };
   const time=v=>v?CloudView.stamp(v):'';
-  const groups=['报名与签到','签到表','培训','设备','物资','预算','单场活动','场地与布局','排班与档案','失物招领','问答与待核','估算'];
+  const groups=['报名与签到','签到表','培训','设备','物资','预算','单场活动','场地与布局','排班与档案','失物招领','问答与待核','估算','审批回执'];
   const records=[];
   function add(group,title,...parts) {
     const detail=parts.filter(x=>x!==''&&x!=null).join(' · ');
@@ -102,6 +102,8 @@ function cloudRecords(raw) {
   }
   const ledger=get('gc.ledger.v1.main')||{items:[],moves:[]};
   const loans=new Map(), out=new Map();
+  for (const r of ledger.issues||[]) add(4,r.name+' · 领用 '+r.qty+' 件',r.on,r.purpose,r.applicationId);
+  for (const a of ledger.approvals||[]) add(12,a.title,a.section,a.purpose,a.opinion,a.id,time(a.reviewed_at));
   let stock=0,lent=0;
   for (const [i,m] of ledger.moves.entries()) {
     const lend=m.type==='lend', id=lend?i+1:m.loan;
@@ -159,7 +161,7 @@ function cloudRecords(raw) {
   return {groups,totals,records};
 }
 
-function setupCloudAdmin(verify) {
+function setupCloudAdmin(verify,applications) {
   const $=id=>document.getElementById(id), api=window.Account;
   const {el,code,brief,stamp,download}=CloudView;
   let picked=null;
@@ -183,6 +185,7 @@ function setupCloudAdmin(verify) {
   function clearBook(message='选择成员查看记录。') {
     reading++;
     picked=snapshot=model=null;
+    applications?.member(null);
     $('book-content').hidden=true;
     $('book-empty').hidden=false;
     $('book-empty').textContent=message;
@@ -234,6 +237,7 @@ function setupCloudAdmin(verify) {
     say('books-notice');
     clearBook('正在读取工作簿…');
     picked=row.user_id;
+    applications?.member(row);
     roster();
     if (!row.synced_at) {
       $('book-empty').textContent=row.email+' 尚未同步。成员打开工作台并提交更改后，记录会自动同步到这里。';

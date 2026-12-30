@@ -16,6 +16,9 @@
   <link rel="stylesheet" href="assets/cloud.css">
   <script defer src="assets/cloud.js"></script>
   <script defer src="assets/cloud-admin.js"></script>
+  <link rel="stylesheet" href="assets/apply.css">
+  <script defer src="assets/apply.js"></script>
+  <script defer src="assets/feel.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="admin" class="admin">
@@ -41,6 +44,7 @@
           <p>管理员　<span data-email></span></p>
           <nav class="panels" aria-label="后台功能">
             <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="true">用户管理</button>
+            <button type="button" id="approvals-tab" aria-controls="approvals" aria-pressed="false">申请审批<span id="review-count" hidden></span></button>
             <button type="button" id="members-tab" aria-controls="members" aria-pressed="false">成员数据</button>
             <button type="button" id="activities-tab" aria-controls="activities" aria-pressed="false">活动管理</button>
             <button type="button" id="tasks-tab" aria-controls="tasks" aria-pressed="false">任务中心</button>
@@ -71,6 +75,32 @@
           </div>
           <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
         </section>
+        <section id="approvals" class="cloud-panel" aria-labelledby="approvals-tab" hidden>
+          <div class="center-head">
+            <div><h2>申请审批</h2><p class="fine" id="review-summary" role="status">正在读取申请…</p></div>
+            <div class="center-tools"><button type="button" class="text-action" id="review-refresh">刷新</button>
+              <button class="pill secondary" id="review-export" type="button" disabled>导出汇总</button></div>
+          </div>
+          <div class="review-filters">
+            <label>申请状态<select id="review-status"></select></label>
+            <label>申请类型<select id="review-kind"></select></label>
+            <label>成员账号<select id="review-user"><option value="">全部成员</option></select></label>
+            <label>提交日期从<input id="review-from" type="date"></label>
+            <label>至<input id="review-to" type="date"></label>
+            <label>搜索<input type="search" id="review-query" placeholder="账号、编号、内容或意见"></label>
+          </div>
+          <div class="request-toolbar">
+            <label class="review-all"><input id="review-all" type="checkbox">本页待审批</label>
+            <span class="fine" id="review-selected" role="status"></span>
+            <button type="button" class="text-action" id="review-reset">重置筛选</button>
+            <button type="button" class="pill secondary" id="batch-reject" disabled>批量驳回</button>
+            <button type="button" class="pill primary" id="batch-approve" disabled>批量通过</button>
+          </div>
+          <p id="review-message" class="notice" role="status" hidden></p>
+          <div id="review-list" class="surface"></div>
+          <div id="review-pages" class="pager"></div>
+
+        </section>
         <section id="members" class="cloud-panel" aria-labelledby="members-tab" hidden>
           <div class="center-head">
             <div><h2>成员数据</h2><p class="fine">全部成员及最近同步时间，选中账号可查看工作簿，时间按本机时区显示。请妥善保管明文下载文件。</p></div>
@@ -84,6 +114,7 @@
               <div id="books-list"></div>
             </section>
             <section class="surface" id="book-reader" aria-label="工作簿记录">
+              <section id="member-history" aria-label="申请与任务提交" hidden></section>
               <p class="center-empty" id="book-empty">选择左侧或上方的成员查看记录。</p>
               <div id="book-content" hidden>
                 <div class="center-head"><div><h3 id="book-owner"></h3><p class="fine" id="book-time"></p></div>
@@ -161,6 +192,9 @@
             <button type="button" class="pill secondary" id="stats-refresh">刷新数据</button>
           </div>
           <p class="notice" role="status" id="stats-notice" hidden></p>
+          <section aria-labelledby="apply-stats-title" class="apply-stats">
+            <h3 id="apply-stats-title">申请统计</h3><dl id="apply-stats"></dl>
+          </section>
           <div id="stats-content" hidden>
             <dl class="surface overview">
               <div><dt>注册用户</dt><dd id="metric-registered"></dd></div>
@@ -271,6 +305,19 @@
         </section>
       </div>
     </main>
+          <dialog id="review-box" class="center-dialog sheet" aria-labelledby="review-heading">
+            <div class="center-head"><h2 id="review-heading">申请详情</h2>
+              <button class="dismiss" id="review-close" aria-label="关闭审批窗口" type="button">×</button></div>
+            <div id="review-detail"></div>
+            <p class="notice bad" id="review-error" role="alert" hidden></p>
+            <form id="review-form" hidden autocomplete="off">
+              <label>审批意见<span class="field-hint">（选填，成员可见）</span><textarea id="review-opinion" maxlength="1000" rows="3"></textarea></label>
+              <div class="request-footer">
+                <button class="pill secondary" id="review-reject" type="submit" value="rejected">驳回</button>
+                <button class="pill primary" id="review-approve" type="submit" value="approved">通过</button>
+              </div>
+            </form>
+          </dialog>
     <dialog class="center-dialog" id="publish-box" aria-labelledby="publish-heading">
       <div class="center-head">
         <h2 id="publish-heading">发布任务</h2>

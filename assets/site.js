@@ -11,7 +11,7 @@
   const route = /^[a-z]{1,24}$/.test(tool) ? tool : '';
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
-  let clearAwards, center, cloud;
+  let clearAwards, center, cloud, applications;
   const metrics = ['registrations','attendance','trainings','equipment'];
   function address(file,note='') {
     const query = new URLSearchParams();
@@ -62,6 +62,7 @@
     if ($('protected')) $('protected').hidden=true;
     center?.lock();
     cloud?.lock();
+    applications?.lock();
     clearAwards?.();
     for (const dialog of all('dialog')) if (dialog.open) dialog.close();
     if ($('mount')) $('mount').replaceChildren();
@@ -241,6 +242,7 @@
       $('protected').hidden=true;
       center?.lock();
       cloud?.lock();
+      applications?.lock();
       clearAwards?.();
       for (const dialog of all('dialog')) if (dialog.open) dialog.close();
       $('checkpoint').hidden=false;
@@ -267,8 +269,9 @@
           initialRole=actor.role;
           if (page==='admin') {
             center=setupTaskCenter(verify);
-            cloud=setupCloudAdmin(verify);
-            const panels=['accounts','members','activities','tasks','stats','awards'];
+            applications=window.ApplyCenter.admin(verify);
+            cloud=setupCloudAdmin(verify,applications);
+            const panels=['accounts','approvals','members','activities','tasks','stats','awards'];
             const selectPanel=id=>{
               for (const key of panels) {
                 $(key).hidden=key!==id;
@@ -278,15 +281,18 @@
               if (!$('protected').hidden) {
                 history.replaceState(null,'',location.pathname+'#'+id);
                 cloud.select(id);
+                applications.refresh();
+                document.title=$(id+'-tab').firstChild?.textContent+' · 管理后台 · 工创工作台';
                 if (id==='tasks'||id==='stats') center.refresh();
                 else if (id==='accounts') $('refresh').onclick?.();
               }
             };
             clearAwards=setupAwards(initialId,verify,selectPanel);
-            for (const key of ['members','activities']) $(key+'-tab').onclick=()=>selectPanel(key);
+            for (const key of ['members','activities','approvals']) $(key+'-tab').onclick=()=>selectPanel(key);
             const tab=location.hash.slice(1);
             if (panels.slice(1).includes(tab)) $(tab+'-tab').click();
             await manager(verify);
+            applications.refresh();
           } else {
             if (actor.role==='member') {
               center=setupMemberTasks(verify);
@@ -297,6 +303,7 @@
           started=true;
         } else {
           cloud?.refresh();
+          applications?.refresh();
           if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
           else if (center) await center.refresh();
         }
@@ -354,11 +361,16 @@
       cloud=setupDeskCloud(desk,actor,verify);
       await cloud.ready;
       if ($('protected').hidden || !frame.contentWindow) return;
+      if (actor.role==='member') {
+        applications=window.ApplyCenter.member(actor,desk,cloud,verify);
+        applications.refresh();
+      }
       frame.hidden=false;
       $('load')?.remove();
       if (route) frame.contentDocument.querySelector('[data-tool="'+route+'"]')?.click();
       function syncRoute(){
         const hash=desk.location.hash;
+        document.title=hash?desk.document.title:'我的工作台 · 工创工作台';
         if (!hash || /^#[a-z]{1,24}$/.test(hash)) history.replaceState(null,'',location.pathname+hash);
       }
       desk.addEventListener('hashchange',syncRoute);

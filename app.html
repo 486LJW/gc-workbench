@@ -15,6 +15,9 @@
   <script defer src="assets/live.js"></script>
   <script defer src="assets/cloud.js"></script>
   <script defer src="assets/center.js"></script>
+  <link rel="stylesheet" href="assets/apply.css">
+  <script defer src="assets/apply.js"></script>
+  <script defer src="assets/feel.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="workspace" class="workspace">
@@ -30,6 +33,9 @@
       <a class="home-link" href="index.html">‹ 首页</a>
       <span data-mode class="mode" hidden>正在检查配置</span>
       <span data-email class="email"></span>
+      <button id="apply-open" type="button" aria-haspopup="dialog" hidden>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8z"/></svg>申请中心<span id="my-apply-count" hidden></span>
+      </button>
       <button id="my-tasks" type="button" aria-haspopup="dialog" hidden>我的任务<span id="pending-count" hidden></span></button>
       <button id="sync-open" type="button" aria-haspopup="dialog" disabled>云同步<span id="sync-badge" role="status">核对中</span></button>
       <button id="sync-retry" type="button" hidden>重试</button>
@@ -51,6 +57,30 @@
       <p id="activity-status" role="status" hidden></p>
     </section>
     <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
+    <dialog id="apply-box" class="center-dialog sheet" aria-labelledby="apply-heading">
+      <header class="center-head"><div><h2 id="apply-heading" tabindex="-1">申请中心</h2><p class="fine" id="apply-summary" role="status">正在读取申请…</p></div>
+        <button class="dismiss" id="apply-close" type="button" aria-label="关闭申请中心">×</button>
+      </header>
+      <p class="notice" role="status" id="apply-message" hidden></p>
+      <section id="apply-overview" aria-label="我的申请">
+        <div class="request-toolbar">
+          <select id="apply-filter" aria-label="筛选我的申请"></select>
+          <button id="apply-new" class="pill primary" type="button">＋ 发起申请</button>
+        </div>
+        <div id="apply-list"></div><div class="pager" id="apply-pages"></div>
+      </section>
+      <form id="apply-form" hidden autocomplete="off">
+        <label>申请类型<select id="apply-kind" required></select></label>
+        <div id="apply-fields" class="apply-fields"></div>
+        <p class="fine">时间按北京时间填写。草稿仅自己可见，提交后管理员可查看。请勿填写无关个人信息。</p>
+        <div class="request-footer">
+          <button class="text-action" id="apply-back" type="button">返回</button>
+          <button class="pill secondary" id="apply-draft" type="submit" formnovalidate>存草稿</button>
+          <button class="pill primary" id="apply-submit" type="submit">提交申请</button>
+        </div>
+      </form>
+      <section id="apply-detail" hidden aria-label="申请详情"></section>
+    </dialog>
     <dialog class="center-dialog" id="sync-box" aria-labelledby="sync-title">
       <div class="center-head"><h2 id="sync-title">工作簿云同步</h2>
         <button type="button" class="dismiss" id="sync-close" aria-label="关闭同步窗口">×</button></div>
@@ -74,7 +104,7 @@
       <div class="actions"><button type="button" class="pill secondary" id="sync-read">核对云端</button>
         <button type="button" class="pill primary" id="sync-now">立即同步</button></div>
       <details class="sync-new-book"><summary>新建工作簿</summary>
-        <p class="fine">每个账号只有一本当前工作簿。新建前会在本机保留旧版，当前发布的活动会重新加入。请先另存重要资料。</p>
+        <p class="fine">每个账号只有一本当前工作簿。新建前会在本机保留旧版，已通过的申请及当前发布的活动会重新加入。请先另存重要资料。</p>
         <button type="button" class="text-action" id="sync-new" disabled>保留副本并新建</button>
       </details>
     </dialog>

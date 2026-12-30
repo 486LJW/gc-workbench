@@ -35,6 +35,9 @@ window.Account = (() => {
     return error instanceof AccountError ? error.message : '操作未完成。请检查站点存储权限和网络后重试。';
   }
   const taskErrors = new Map([
+    ['GC_APPLY_INPUT','请检查必填项、日期和时段。数量须为正整数，金额须大于零且至多两位小数。'],
+    ['GC_APPLY_CONFLICT','记录已更新或无权操作，本次未更改。请重新核对状态。'],
+    ['GC_ROOM_CONFLICT','该场地同时段已有获批预约，本次未更改。请核对地点和时间。'],
     ['GC_BOOK_INPUT','请同步有效的工作簿，原始 JSON 不能超过 4 MiB。'],
     ['GC_BOOK_CONFLICT','云端已更新，将自动重新核对版本。'],
     ['GC_ACTIVITY_INPUT','请核对活动名称、日期、场地、名额及北京时间。结束时间须晚于开始时间。'],
@@ -287,6 +290,8 @@ window.Account = (() => {
       }
       saveTasks(tasks);
       localStorage.removeItem(bookKey(id));
+      const remaining=applications().filter(a=>a.user_id!==id);
+      if (localStorage.getItem(applicationKey)) saveApplications(remaining);
       for (const suffix of ['',':auto',':versions']) localStorage.removeItem(deviceKey(id)+suffix);
       write(users.filter(u=>u.id!==id));
     });
@@ -537,9 +542,152 @@ window.Account = (() => {
       localStorage.setItem(activitiesKey,JSON.stringify(rows.filter(a=>a.id!==id)));
     });
   }
+  const applicationKey=prefix+':applications';
+  const types={
+    equipment:['name','qty','day','starts','until'],
+    material:['name','qty','day'],
+    room:['place','day','starts','ends','qty'],
+    event:['name','place','day','starts','ends','qty'],
+    budget:['name','amount','day'],
+    training:['name','place','day','starts','ends','qty'],
+    other:['name']
+  };
+  const limits={name:40,place:32,purpose:140,note:1000,day:10,starts:5,ends:5,until:16,amount:11,qty:5};
+  const validDay=s=>/^[1-9]\d{3}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+  const validTime=s=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
+  function applicationFields(kind,values,submit) {
+    const invalid=()=>taskError('GC_APPLY_INPUT');
+    if (!Object.hasOwn(types,kind)||!values||typeof values!=='object'||Array.isArray(values)||typeof submit!=='boolean') invalid();
+    const keys=[...types[kind],'purpose','note'], data={};
+    if (Object.keys(values).some(k=>!keys.includes(k))) invalid();
+    for (const k of keys) {
+      const value=values[k]??'';
+      if (typeof value!=='string'&&typeof value!=='number') invalid();
+      const v=String(value).trim();
+      if (v.length>limits[k] || (k!=='note'&&/[\u0000-\u001f\u007f]/.test(v)) || v.includes('\0')) invalid();
+      if (!v&&submit&&k!=='note') invalid();
+      if (v) data[k]=v;
+    }
+    const {qty,day,starts,ends,until,amount}=data;
+    if (qty&&!/^[1-9]\d{0,4}$/.test(qty) || day&&!validDay(day) || starts&&!validTime(starts) ||
+        ends&&!validTime(ends) || until&&(!validDay(until.slice(0,10))||until[10]!=='T'||!validTime(until.slice(11))) ||
+        amount&&(!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,2})?$/.test(amount)||Number(amount)<=0)) invalid();
+    if (submit && (ends&&starts>=ends || until&&day+'T'+starts>=until)) fail('结束或归还时间须晚于开始时间。');
+    if (kind==='room'&&[starts,ends].some(t=>t&&(!t.endsWith(':00')||t<'08:00'||t>'20:00')))
+      fail('场地开放时间为 08:00 至 20:00，请选择整点。');
+    if (!Object.keys(data).length) fail('至少填写一项内容再保存草稿。');
+    return data;
+  }
+  const applications=()=>JSON.parse(localStorage.getItem(applicationKey)||'[]');
+  const saveApplications=rows=>localStorage.setItem(applicationKey,JSON.stringify(rows));
+  function memberActor() {
+    const user=localActor(records());
+    if (user.role!=='member') fail('请使用成员账号。','forbidden');
+    return user;
+  }
+  function applyChange(admin,change) {
+    const actor=()=>admin?localActor(records(),true):memberActor();
+    const owner=actor().id;
+    return localChange(()=>{
+      const current=actor();
+      if (current.id!==owner) fail('登录状态已变化。','login');
+      const rows=applications(), value=change(rows,current,now());
+      saveApplications(rows);
+      return value;
+    });
+  }
+  async function saveApplication({id=crypto.randomUUID(),revision=0,kind,fields},submit=false) {
+    checkConfig();
+    fields=applicationFields(kind,fields,submit);
+    if (!demo) return rpc('gc_save_application',{p_id:id,p_revision:revision,p_kind:kind,p_fields:fields,p_submit:submit});
+    return applyChange(false,(rows,u,at)=>{
+      let item=rows.find(r=>r.id===id);
+      if (item && item.user_id===u.id && item.revision===revision+1 && item.kind===kind &&
+          item.status===(submit?'pending':'draft') && JSON.stringify(item.fields)===JSON.stringify(fields)) return item;
+      if (item ? item.user_id!==u.id || item.revision!==revision || item.status!=='draft' : revision!==0)
+        taskError('GC_APPLY_CONFLICT');
+      if (!item) {
+        item={id,user_id:u.id,created_at:at,reviewed_at:null,withdrawn_at:null,reviewer_id:null,reviewer_email:null,opinion:''};
+        rows.unshift(item);
+      }
+      return Object.assign(item,{kind,fields,revision:revision+1,updated_at:at,
+        status:submit?'pending':'draft',submitted_at:submit?at:null});
+    });
+  }
+  async function withdrawApplication(id,revision) {
+    checkConfig();
+    if (!demo) return rpc('gc_withdraw_application',{p_id:id,p_revision:revision});
+    return applyChange(false,(rows,u,at)=>{
+      const item=rows.find(r=>r.id===id&&r.user_id===u.id&&r.revision===revision&&r.status==='pending');
+      if (!item) taskError('GC_APPLY_CONFLICT');
+      return Object.assign(item,{status:'withdrawn',revision:revision+1,updated_at:at,withdrawn_at:at});
+    });
+  }
+  async function myApplications() {
+    checkConfig();
+    if (!demo) return rpc('gc_my_applications');
+    const actor=memberActor();
+    return applications().filter(r=>r.user_id===actor.id).sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+  }
+  function adminRows() {
+    const users=records();
+    localActor(users,true);
+    const emails=new Map(users.map(u=>[u.id,u.email]));
+    return applications().filter(r=>r.status!=='draft'&&emails.has(r.user_id))
+      .map(r=>({...r,email:emails.get(r.user_id)})).sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at));
+  }
+  async function adminApplications() {
+    checkConfig();
+    return demo?adminRows():rpc('gc_admin_applications');
+  }
+  async function applicationDetail(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_application',{p_id:id});
+    return adminRows().find(r=>r.id===id)||null;
+  }
+  async function exportApplications() {
+    checkConfig();
+    return demo?adminRows():rpc('gc_admin_application_export');
+  }
+  async function applicationStats() {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_application_stats');
+    const rows=adminRows(), out={total:rows.length,pending:0,approved:0,rejected:0,withdrawn:0};
+    for (const r of rows) out[r.status]++;
+    return out;
+  }
+  async function reviewApplications(ids,status,opinion='') {
+    checkConfig();
+    opinion=String(opinion).trim();
+    if (!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||
+        !['approved','rejected'].includes(status)||opinion.length>1000) taskError('GC_APPLY_INPUT');
+    if (!demo) return rpc('gc_review_applications',{p_ids:ids,p_status:status,p_opinion:opinion});
+    return applyChange(true,(rows,actor,at)=>{
+      const items=ids.map(id=>rows.find(r=>r.id===id));
+      if (items.some(r=>r?.status!=='pending')) taskError('GC_APPLY_CONFLICT');
+      for (const r of items) {
+        const f=r.fields;
+        if (status==='approved' && r.kind==='room' && rows.some(x=>x.status==='approved'&&x.kind==='room'&&
+            x.fields.day===f.day&&x.fields.place.toLowerCase()===f.place.toLowerCase()&&
+            x.fields.starts<f.ends&&f.starts<x.fields.ends)) taskError('GC_ROOM_CONFLICT');
+        Object.assign(r,{status,opinion,reviewed_at:at,reviewer_id:actor.id,reviewer_email:actor.email,
+          updated_at:at,revision:r.revision+1});
+      }
+      return items.length;
+    });
+  }
+  async function memberSubmissions(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_member_submissions',{p_user:id});
+    localActor(records(),true);
+    return localTasks().flatMap(t=>t.submissions.filter(s=>s.user_id===id)
+      .map(s=>({...s,title:t.title,task_id:t.id,withdrawn_at:t.withdrawn_at})))
+      .sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at));
+  }
   // 本机草稿与服务端快照分开存放。仅由登录外层按已核验的账号取用。
   const deviceKey=id=>prefix+':device:'+id;
-  return Object.freeze({deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
+  return Object.freeze({saveApplication,withdrawApplication,myApplications,adminApplications,reviewApplications,
+    applicationStats,exportApplications,applicationDetail,memberSubmissions,deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
     mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
     publishTask,withdrawTask,myTasks,submitTask,taskList,taskProgress,adminStats});
 })();
