@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="assets/cloud.css">
   <script defer src="supabase-config.js"></script>
   <script defer src="assets/account.js"></script>
+  <script defer src="assets/live.js"></script>
   <script defer src="assets/cloud.js"></script>
   <script defer src="assets/center.js"></script>
   <script defer src="assets/site.js"></script>
@@ -30,11 +31,13 @@
       <span data-mode class="mode" hidden>正在检查配置</span>
       <span data-email class="email"></span>
       <button id="my-tasks" type="button" aria-haspopup="dialog" hidden>我的任务<span id="pending-count" hidden></span></button>
-      <button id="sync-open" type="button" aria-haspopup="dialog" disabled>同步到云端<span id="sync-badge">待核对</span></button>
+      <button id="sync-open" type="button" aria-haspopup="dialog" disabled>云同步<span id="sync-badge" role="status">核对中</span></button>
+      <button id="sync-retry" type="button" hidden>重试</button>
       <button id="share" type="button" disabled>提交概要</button>
       <a href="admin.html" data-admin hidden>管理后台</a>
       <button type="button" data-exit>退出</button>
     </header>
+    <p id="sync-alert" class="notice" role="status" hidden></p>
     <p id="notice" class="notice" role="status" hidden></p>
     <section id="dispatch" aria-label="后台活动" hidden>
       <div class="dispatch-row">
@@ -42,28 +45,38 @@
         <select id="activity-choice"></select>
         <button type="button" class="text-action" id="activity-refresh">刷新</button>
         <button type="button" class="text-action" id="activity-history" hidden>已删除记录</button>
-        <button type="button" class="pill primary" id="activity-use">引用活动</button>
+        <button type="button" class="pill primary" id="activity-use">切换活动</button>
       </div>
       <p id="activity-info"></p>
       <p id="activity-status" role="status" hidden></p>
     </section>
     <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
     <dialog class="center-dialog" id="sync-box" aria-labelledby="sync-title">
-      <div class="center-head"><h2 id="sync-title">同步到云端</h2>
+      <div class="center-head"><h2 id="sync-title">工作簿云同步</h2>
         <button type="button" class="dismiss" id="sync-close" aria-label="关闭同步窗口">×</button></div>
       <p class="prose">管理员可查看并下载整本 JSON，包括登记名单、历史学期、经费、备注和已记入工作簿的草稿。请确认有权分享，优先使用代号。</p>
-      <p class="fine">只保留此账号最新一份。不会从云端自动恢复，请另存本地原件。仅需发送四项数字可用「提交概要」。</p>
-      <p class="demo-note" data-demo hidden>本地演示只写入此浏览器，请使用示例数据。</p>
+      <p class="fine">登录时自动恢复本账号最新工作簿。更改先保存在本机，联网后自动补传。请在退出公用设备前确认已同步，并清除本站数据。</p>
+      <p class="demo-note" data-demo hidden>当前为空配置，记录仅保存在此浏览器。请使用测试数据。</p>
       <div class="sync-summary">
         <strong id="sync-owner"></strong>
         <p id="sync-stamp"></p>
         <p id="sync-state" role="status"></p>
         <button class="text-action" type="button" id="sync-download" hidden>下载我的云端原件</button>
       </div>
-      <label class="cloud-check"><input type="checkbox" id="sync-auto">本页自动同步</label>
-      <p class="fine">先手动同步一次，之后停改 2 秒自动上传整本。关闭页面后停用，关闭开关不会删除已同步的快照。</p>
+      <div id="sync-versions" hidden>
+        <label for="version-list">本机保留的副本</label>
+        <select id="version-list"></select>
+        <button class="text-action" type="button" id="version-download">下载保留副本</button>
+        <p class="fine">保存在本机，可用「打开工作簿」整本恢复或只恢复指定资料。</p>
+      </div>
+      <label class="cloud-check"><input type="checkbox" id="sync-auto" checked>自动同步工作簿</label>
+      <p class="fine">本机按账号记住开关。开启时，停改 2 秒后上传已提交的更改。关闭后只在本机保存，仍会接收后台活动，可随时手动同步。</p>
       <div class="actions"><button type="button" class="pill secondary" id="sync-read">核对云端</button>
-        <button type="button" class="pill primary" id="sync-now">确认同步</button></div>
+        <button type="button" class="pill primary" id="sync-now">立即同步</button></div>
+      <details class="sync-new-book"><summary>新建工作簿</summary>
+        <p class="fine">每个账号只有一本当前工作簿。新建前会在本机保留旧版，当前发布的活动会重新加入。请先另存重要资料。</p>
+        <button type="button" class="text-action" id="sync-new" disabled>保留副本并新建</button>
+      </details>
     </dialog>
     <dialog class="center-dialog" id="history-box" aria-labelledby="history-title">
       <div class="center-head"><h2 id="history-title">已删除活动的登记</h2>

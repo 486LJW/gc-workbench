@@ -73,12 +73,12 @@
         </section>
         <section id="members" class="cloud-panel" aria-labelledby="members-tab" hidden>
           <div class="center-head">
-            <div><h2>成员数据</h2><p class="fine">每个账号最近一次同步的工作簿，时间按本机时区显示。请妥善保管明文下载文件。</p></div>
+            <div><h2>成员数据</h2><p class="fine">全部成员及最近同步时间，选中账号可查看工作簿，时间按本机时区显示。请妥善保管明文下载文件。</p></div>
             <button type="button" id="books-refresh" class="pill secondary">刷新</button>
           </div>
           <p id="books-notice" class="notice" role="status" hidden></p>
           <div class="book-grid">
-            <section class="surface book-index" aria-label="已同步账号">
+            <section class="surface book-index" aria-label="全部成员账号">
               <input id="book-search" type="search" aria-label="搜索成员邮箱" placeholder="搜索成员邮箱" autocomplete="off">
               <p class="fine" id="books-count"></p>
               <div id="books-list"></div>
@@ -102,7 +102,7 @@
         </section>
         <section id="activities" class="cloud-panel" aria-labelledby="activities-tab" hidden>
           <div class="center-head">
-            <div><h2>活动管理</h2><p class="fine">发布给所有已登录账号，可在报名、签到、看板、单场活动、培训和预算中引用。名额按各自工作簿排位。</p></div>
+            <div><h2>活动管理</h2><p class="fine">发布后自动加入成员工作簿，报名、签到、看板、单场活动、培训和预算同步更新。名额按各自工作簿排位。</p></div>
             <div class="center-tools">
               <button type="button" id="events-refresh" class="text-action">刷新</button>
               <button type="button" id="event-new" class="pill primary">发布活动</button>

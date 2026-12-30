@@ -23,146 +23,341 @@ const CloudView=(()=>{
 })();
 
 function setupDeskCloud(desk,actor,verify) {
-  const $=id=>document.getElementById(id), child=id=>desk.document.getElementById(id);
-  const {stamp,download}=CloudView, api=window.Account, book=desk.GC;
-  const auto=$('sync-auto'), badge=$('sync-badge'), send=$('sync-now');
-  let locked=false, epoch=0, busy=false, known=false, last=null, timer, failed=false;
+  const $=id=>document.getElementById(id), book=desk.GC, api=window.Account;
+  const {stamp,download,el}=CloudView;
+  const auto=$('sync-auto'), send=$('sync-now'), badge=$('sync-badge');
+  const key=api.deviceKey(actor.id), pref=key+':auto', versions=key+':versions';
+  const empty=book.dump();
+  let local={raw:empty,base:null,pending:false,at:0}, stored=null, last=null;
+  let locked=false, epoch=0, busy=false, applying=false, known=false, problem='', cacheIssue='';
+  let timer, attempts=0, due=0, copies=[], corrupt=false, deferred=false;
   const protectedError=e=>{
     if (!['login','disabled','forbidden'].includes(e.code)) return false;
     verify();
     return true;
   };
-  const version=desk.document.querySelector('.version');
-  if (version) version.textContent='本地工作簿';
   const dispatch=setupDispatch(desk,protectedError);
+  let received=false;
+  const version=desk.document.querySelector('.version');
+  if (version) version.textContent='账号工作簿';
+
+  function alertUser(message) {
+    $('sync-alert').textContent=message;
+    $('sync-alert').hidden=!message;
+  }
   function state(label,message,bad=false) {
     badge.textContent=label;
     badge.classList.toggle('sync-bad',bad);
-    $('sync-state').textContent=message;
-    $('sync-state').classList.toggle('sync-bad',bad);
-    $('sync-stamp').textContent=last?'最近同步 '+stamp(last.synced_at):known?'还没有云端快照':'尚未核对云端';
-    badge.title=$('sync-stamp').textContent;
+    $('sync-state').textContent=[message,cacheIssue].filter(Boolean).join(' ');
+    $('sync-state').classList.toggle('sync-bad',bad||!!cacheIssue);
+    $('sync-stamp').textContent=last?'最近同步 '+stamp(last.synced_at):known?'尚无云端记录':'尚未核对云端';
+    badge.title=$('sync-state').textContent;
     $('sync-download').hidden=!last;
-    $('sync-read').disabled=send.disabled=busy||locked;
-    send.textContent=!known?'重试核对':failed?'重试同步':last?'确认覆盖并同步':'确认同步';
-    auto.disabled=!known||busy||locked||(!auto.checked&&label!=='已同步');
+    $('sync-read').disabled=send.disabled=busy||locked||corrupt;
+    $('sync-retry').hidden=!bad||busy||locked||corrupt;
+    send.textContent=bad?'重试同步':'立即同步';
+    auto.disabled=locked||corrupt;
+    $('sync-new').disabled=busy||locked||corrupt||!known||deferred;
   }
-  function changed() {
-    clearTimeout(timer);
-    if (locked||busy||!known||failed) return;
-    if (last && last.workbook===book.dump()) {
-      state(auto.checked?'自动 · 已同步':'已同步','本地内容与最近同步的快照相同。');
-    } else if (auto.checked && last) {
-      state('待同步','将在停改 2 秒后上传。');
-      timer=setTimeout(()=>transfer(true),2000);
-    } else {
-      state('未同步',last?'本地与云端内容不同。请核对后再覆盖。':'本地内容尚未上传。');
+  function savedCopies() {
+    const rows=JSON.parse(localStorage.getItem(versions)||'[]');
+    if (!Array.isArray(rows)) throw Error();
+    return rows;
+  }
+  function showCopies() {
+    const list=$('version-list');
+    list.replaceChildren();
+    for (const [index,c] of copies.entries()) {
+      const opt=el('option',stamp(c.synced_at)+' · '+c.label);
+      opt.value=String(index);
+      list.append(opt);
+    }
+    $('sync-versions').hidden=!copies.length;
+  }
+  // 冲突副本必须先持久化成功才能替换任一端。失败时原地停止，留给用户另存。
+  function preserve(raw,at,label) {
+    copies=savedCopies();
+    if (!copies.some(c=>c.workbook===raw)) {
+      copies.unshift({user_id:actor.id,workbook:raw,synced_at:new Date(at).toISOString(),label});
+      localStorage.setItem(versions,JSON.stringify(copies));
+    }
+    showCopies();
+  }
+  function persist() {
+    if (corrupt) return false;
+    try {
+      const prior=localStorage.getItem(key);
+      if (prior && prior!==stored) {
+        const other=JSON.parse(prior);
+        // 关页时较旧的标签页不得清除另一个窗口的待传数据。
+        if (other.pending && other.raw!==local.raw) {
+          if (!local.pending) return false;
+          preserve(other.raw,other.at,'其他窗口的待同步版本');
+          alertUser('其他窗口有改动，已保留副本。可在云同步中下载核对。');
+        }
+      }
+      const next=JSON.stringify(local);
+      localStorage.setItem(key,next);
+      stored=next;
+      cacheIssue='';
+      return true;
+    } catch {
+      cacheIssue='本机存储不可用或空间不足，关页前请另存工作簿。';
+      alertUser(cacheIssue);
+      return false;
     }
   }
-  async function transfer(upload) {
-    if (locked||busy) return;
+  function restore(raw,where) {
+    desk.inspectBook(raw);
+    applying=true;
+    try {
+      book.restore(raw);
+      book.prefill=null;
+      book.acknowledge(where);
+      desk.navigate(desk.location.hash.slice(1));
+    } finally { applying=false; }
+  }
+  auto.checked=true;
+  try {
+    auto.checked=localStorage.getItem(pref)!=='off';
+    stored=localStorage.getItem(key);
+    if (stored) {
+      const data=JSON.parse(stored);
+      if (typeof data.raw!=='string'||typeof data.pending!=='boolean'||!Number.isFinite(data.at)||
+          data.base!==null&&!Number.isFinite(Date.parse(data.base))) throw Error();
+      restore(data.raw,data.pending?'本机待同步':'已恢复本机记录');
+      local=data;
+    }
+    copies=savedCopies();
+    showCopies();
+  } catch {
+    if (stored) {
+      corrupt=true;
+      alertUser('本机缓存无法校验，已停止写入。可从云同步下载缓存原文并核对备份。');
+      $('version-download').hidden=false;
+      $('sync-versions').hidden=false;
+      $('version-list').hidden=true;
+      $('version-download').textContent='下载本机缓存原文';
+    } else {
+      cacheIssue='本机缓存不可用，请另存重要资料。';
+      alertUser(cacheIssue);
+    }
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (locked || busy || corrupt) return;
+    if (problem) {
+      const wait=Math.min(60000,2000*2**Math.min(5,attempts));
+      state('同步失败',problem+' 将在 '+wait/1000+' 秒后重试。',true);
+      timer=setTimeout(()=>refresh(),wait);
+    } else if (deferred) {
+      state('待同步','云端有更新，提交或取消当前编辑后自动载入。');
+      timer=setTimeout(()=>dispatch.editing()?schedule():run(false),2500);
+    } else if (!auto.checked) {
+      state(local.pending?'待同步':last?'已同步':'已暂停','自动同步已关闭。可手动同步或重新开启。');
+    } else if (local.pending) {
+      state('待同步','停改 2 秒后将自动上传。');
+      timer=setTimeout(()=>run(true),Math.max(0,due-Date.now()));
+    } else if (last) state('已同步','本机与云端内容一致。');
+    else state('自动同步已开启','当前工作簿为空，首次更改后自动上传。');
+  }
+  book.onCommit=()=>{
+    if (applying||locked||corrupt) return;
+    const raw=book.dump();
+    if (raw===local.raw) {
+      if (!cacheIssue) book.acknowledge(local.pending?'已保存到本机':'内容未变');
+      return;
+    }
+    local={raw,base:local.base,at:Date.now(),pending:busy||!last||last.workbook!==raw};
+    due=Date.now()+2000;
+    if (persist()) book.acknowledge('已保存到本机');
+    dispatch.bookChanged();
+    schedule();
+  };
+  function accept(row) {
+    if (row && (row.user_id!==actor.id || !Number.isFinite(Date.parse(row.synced_at)) ||
+        typeof row.workbook!=='string')) throw Error();
+    if (row) {
+      try { desk.inspectBook(row.workbook); }
+      catch { throw Object.assign(Error(),{code:'invalid-book'}); }
+    }
+    last=row;
+    known=true;
+    deferred=false;
+    if (!row) {
+      if (local.base) {
+        local.base=null;
+        local.pending=true;
+        persist();
+      }
+      return;
+    }
+    if (local.raw===row.workbook) {
+      if (local.pending||local.base!==row.synced_at) {
+        local.pending=false;
+        local.base=row.synced_at;
+        persist();
+        book.acknowledge('已同步');
+      }
+      return;
+    }
+    if (local.pending && local.base===row.synced_at) return;
+    if (!auto.checked && local.pending) return;
+    if (dispatch.editing()) {deferred=true;return;}
+    const remoteTime=Date.parse(row.synced_at);
+    if ((local.pending && local.at>remoteTime) ||
+        (local.base && Date.parse(local.base)>remoteTime)) {
+      local.pending=true;
+      preserve(row.workbook,remoteTime,'云端冲突版本');
+      alertUser('两端均有改动，保留较新的本机记录。云端原件可在云同步中下载。');
+      local.base=row.synced_at;
+      persist();
+      return;
+    }
+    if (local.pending) {
+      preserve(local.raw,local.at,'本机冲突版本');
+      alertUser('已载入较新的云端记录。本机原件可在云同步中下载，按分区恢复。');
+    } else if (local.base) {
+      desk.notice('云端版本已更新，已载入较新记录。');
+    } else desk.notice('已恢复本账号的云端工作簿。');
+    restore(row.workbook,'已从云端恢复');
+    local={raw:book.dump(),base:row.synced_at,at:remoteTime,pending:false};
+    persist();
+  }
+  // 读取与上传串行。请求期间的新写入会立即落盘，旧请求只能确认发出的那一版。
+  async function run(upload=false,manual=false) {
+    if (busy||locked||(corrupt&&known)) return;
     clearTimeout(timer);
     const ticket=epoch;
+    const alive=()=>ticket===epoch&&!locked;
     busy=true;
-    failed=false;
-    state(upload?'同步中':'核对中',upload?'正在同步整本工作簿…':'正在读取本账号的同步记录…');
+    state('同步中',upload?'正在上传工作簿…':'正在核对云端记录…');
     try {
-      const raw=book.dump();
-      if (upload) {
-        // 使用工作台自己的独立副本校验，既不导入也不改动本地数据。
-        try { desk.inspectBook(raw); }
-        catch (error) {
-          busy=false;
-          failed=true;
-          auto.checked=false;
-          state('同步失败','本地工作簿未通过校验。'+error.message,true);
+      if (!upload||!known||deferred||manual) {
+        const row=await api.myWorkbook();
+        if (!alive()) return;
+        if (corrupt) {
+          if (row) {
+            if (row.user_id!==actor.id) throw Error();
+            restore(row.workbook,'已从云端恢复');
+            last=row;
+          }
+          known=true;
           return;
         }
-        const ack=await api.syncWorkbook(raw,last?.synced_at??null);
-        if (ticket!==epoch) return;
-        if (!ack?.synced_at) throw Error();
-        last={user_id:actor.id,workbook:raw,synced_at:ack.synced_at};
-      } else {
-        const row=await api.myWorkbook();
-        if (ticket!==epoch) return;
-        if (row && (row.user_id!==actor.id||!row.synced_at||typeof row.workbook!=='string')) throw Error();
-        last=row;
+        accept(row);
+        received=true;
       }
-      known=true;
-      busy=false;
-      changed();
+      if (upload&&!deferred&&(manual||auto.checked&&(local.pending&&Date.now()>=due))) {
+        const raw=local.raw;
+        if (!auto.checked && last && last.workbook!==raw && last.synced_at!==local.base) {
+          preserve(last.workbook,last.synced_at,'手动同步前的云端版本');
+          alertUser('云端有其他更改，已在本机保留原件，可在云同步中下载。');
+        }
+        desk.inspectBook(raw);
+        const ack=await api.syncWorkbook(raw,last?.synced_at??null);
+        if (!alive()) return;
+        if (!Number.isFinite(Date.parse(ack?.synced_at))) throw Error();
+        last={user_id:actor.id,workbook:raw,synced_at:ack.synced_at};
+        local.base=ack.synced_at;
+        local.pending=local.raw!==raw;
+        if (!local.pending) book.acknowledge('已同步');
+        persist();
+      }
+      if (!local.pending) attempts=0;
+      problem='';
     } catch (e) {
-      if (ticket!==epoch) return;
-      busy=false;
-      failed=true;
-      if (protectedError(e)) return;
-      if (!upload||e.code==='GC_BOOK_CONFLICT') known=false;
-      auto.checked=false;
-      state(upload?'同步失败':'核对失败',api.message(e)+' 本地原件保留，自动同步已暂停。',true);
+      if (!alive()||protectedError(e)) return;
+      known=false;
+      attempts++;
+      problem=e.code==='invalid-book'?'云端工作簿校验失败，已保留本机内容并停止覆盖。':
+        e.code==='QuotaExceededError'?'版本冲突，空间不足以保存副本。请先另存并释放空间。':
+        api.message(e)+' 本机内容已保留。';
+      if (e.code==='GC_BOOK_CONFLICT') attempts=0;
+    } finally {
+      if (alive()) {
+        busy=false;
+        if (corrupt) state('缓存异常','原文已保留，请先下载并核对，另存当前工作簿后再清理本站缓存。',true);
+        else schedule();
+      }
     }
   }
-  function pauseAuto() {
-    if (!auto.checked) return;
-    auto.checked=false;
-    clearTimeout(timer);
-    state('已暂停','正在切换工作簿。请核对后重新同步。');
-  }
-  child('file').addEventListener('change',pauseAuto);
-  const restore=book.restore;
-  book.restore=text=>{
-    pauseAuto();
-    restore(text);
-    if (!locked) dispatch.refresh();
-  };
   $('sync-owner').textContent=actor.email;
   $('sync-open').disabled=false;
-  $('sync-open').onclick=()=>$('sync-box').showModal();
+  $('sync-open').onclick=()=>{
+    $('sync-box').showModal();
+    if (copies.length&&!cacheIssue&&!corrupt) alertUser('');
+  };
   $('sync-close').onclick=()=>$('sync-box').close();
   $('sync-download').onclick=()=>{if (last&&!locked) download(last);};
-  $('sync-read').onclick=()=>{auto.checked=false;return transfer(false);};
-  send.onclick=()=>transfer(known);
-  auto.onchange=()=>{
-    if (auto.checked && (!last || last.workbook!==book.dump())) {
-      auto.checked=false;
-      state('未同步','请先手动同步当前工作簿，确认后再开启自动同步。');
-    } else {failed=false;changed();}
-  };
-  // 每一次原生工作簿 changed() 都会重绘状态。多个分区的同步写入只触发一次观察回调。
-  const observer=window.MutationObserver && new MutationObserver(()=>{
+  $('version-download').onclick=()=>{
     if (locked) return;
-    dispatch.bookChanged();
-    changed();
-  });
-  observer?.observe(child('status'),{childList:true});
-  function refresh() {
-    if (locked) {
-      locked=false;
-      transfer(false);
-    }
-    return dispatch.refresh();
-  }
-  transfer(false);
-  refresh();
-  return {
-    refresh,
-    lock() {
-      locked=true; epoch++; busy=known=false;
-      auto.checked=false;
-      last=null;
-      clearTimeout(timer);
-      dispatch.lock();
-      state('已暂停','请重新验证登录。');
-    }
+    const row=corrupt?{workbook:stored,user_id:actor.id,synced_at:new Date().toISOString()}:copies[Number($('version-list').value)];
+    if (row) download(row);
   };
+  $('sync-new').onclick=()=>{
+    if (busy||locked||corrupt||!known||deferred) return;
+    if (dispatch.editing()) {
+      $('sync-state').textContent='请先提交或取消当前编辑，再新建工作簿。';
+      return;
+    }
+    if (!window.confirm('新建后将按当前开关同步新工作簿，原件仅在本机保留。确定继续？')) return;
+    try {
+      if (local.raw!==empty) preserve(local.raw,Date.now(),'新建前的工作簿');
+    } catch {
+      $('sync-state').textContent='本机空间不足或存储不可用，未能保留旧版。当前工作簿未改变。';
+      $('sync-state').classList.add('sync-bad');
+      return;
+    }
+    book.restore(empty);
+    book.prefill=null;
+    desk.navigate('');
+    $('sync-box').close();
+    desk.notice('已新建工作簿。已发布活动将自动加入。');
+    dispatch.refresh();
+  };
+  $('sync-read').onclick=()=>run();
+  $('sync-retry').onclick=()=>run(auto.checked);
+  send.onclick=()=>run(true,true);
+  auto.onchange=()=>{
+    try {localStorage.setItem(pref,auto.checked?'on':'off');}
+    catch {alertUser('浏览器未允许保存同步偏好，本次开关仅在当前页生效。');}
+    if (auto.checked) run();
+    else {problem='';schedule();}
+  };
+  async function refresh() {
+    locked=false;
+    const ticket=epoch;
+    await run();
+    // 首次获取工作簿失败时，禁止把仅有活动的空本当作较新的用户修改。
+    if (ticket===epoch&&!locked&&!corrupt&&received&&!deferred) await dispatch.refresh();
+  }
+  const ready=refresh();
+  addEventListener('online',()=>{if (!locked) refresh();});
+  addEventListener('storage',e=>{
+    if (e.key===pref && !locked) {auto.checked=e.newValue!=='off';schedule();}
+  });
+  setInterval(()=>{if (received&&!locked&&!document.hidden&&!corrupt&&!deferred) dispatch.refresh();},15000);
+  return {ready,refresh,offline(){
+    if (locked||busy) return;
+    problem='网络中断，请检查网络连接。';
+    known=false;
+    schedule();
+  },lock() {
+    locked=true;epoch++;busy=known=false;
+    clearTimeout(timer);
+    dispatch.lock();
+    state('已暂停','请重新验证登录。');
+  }};
 }
 
-// 每个引用占用独立的学期分区，可复用原生的报名、点名、培训、跨期看板及导入导出。
+// 每个后台活动占用独立的学期分区，可复用原生的报名、点名、培训、跨期看板及导入导出。
 // 活动 UUID 是唯一关联键，场次编号只用于展示和签到表关联。
 function setupDispatch(desk,protectedError) {
   const $=id=>document.getElementById(id), child=id=>desk.document.getElementById(id);
   const {el,code,brief}=CloudView, api=window.Account, book=desk.GC;
   const choice=$('activity-choice'), use=$('activity-use'), refreshButton=$('activity-refresh');
-  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='';
+  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='', queuedChoice='';
   const route=()=>desk.location.hash.slice(1);
   const hasSource=row=>row.term?.cloudId;
   const tools={calendar:'报名',event:'活动页',signin:'签到表',dashboard:'看板',training:'培训',budget:'预算'};
@@ -197,7 +392,7 @@ function setupDispatch(desk,protectedError) {
     const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
     const slot={code:key,week:1,name:a.name,date:a.day,time:a.starts,
       minutes:minutes(a.ends)-minutes(a.starts),place:a.place};
-    const name='后台 · '+key;
+    const name=was && !was.deleted?was.name:'后台 · '+key;
     const seats=row.calendar?.books[key]||{entries:[],draft:''};
     const history=was?.priorChecks||[];
     // 原生校验不允许候补签到。缩额时保留原签到时间及报名标识，仍可在历史中查阅。
@@ -220,54 +415,63 @@ function setupDispatch(desk,protectedError) {
     row.event=null;
   }
   function firstSheet(row,a) {
-    if (row.signin) return;
     const key=code(a);
     const seats=row.calendar.books[key].entries.slice(0,a.capacity);
     row.signin={title:key+' · '+a.name,date:a.day,cloudId:a.id,
       people:seats.map(p=>({name:p.name,id:'',state:p.check?'present':'absent'}))};
     row.link=seats.length?{code:key,seats}:null;
   }
-  // 预算跨学期。只调整明确引用的活动名称、日期和来源，保留每笔已填收支。
-  function budgets(data,requested) {
-    if (!data&&!requested) return undefined;
+  // 名单与点名结果按活动分区存放。首次进入签到工具时自动带入已报名的正式席位。
+  function needsSheet(row,a) {
+    if (!a || row.term?.deleted) return false;
+    if (!row.signin) return true;
+    return !row.signin.people.length && row.signin.cloudId===a.id &&
+      row.signin.title===code(a)+' · '+a.name && row.signin.date===a.day &&
+      !!row.calendar.books[code(a)]?.entries.length;
+  }
+  function budgets(data,selected) {
     const budget=data||{version:1,events:[]};
-    const prior=budget.events.length;
-    budget.events=budget.events.filter(e=>!e.cloudId || e.items.length || catalog.has(e.cloudId));
-    let changed=budget.events.length!==prior;
-    if (changed && !budget.events.some(e=>e.id===budget.activeId)) budget.activeId=budget.events[0]?.id;
-    for (const entry of budget.events) {
-      if (!entry.cloudId) continue;
-      const a=catalog.get(entry.cloudId);
-      if (!a && !entry.deleted) {
-        entry.deleted=true;
-        entry.name='已删除 · '+entry.name.slice(0,40);
+    let changed=false;
+    const byId=new Map();
+    budget.events=budget.events.filter(e=>{
+      if (!e.cloudId) return true;
+      const a=catalog.get(e.cloudId);
+      if (!a && !e.items.length) {changed=true;return false;}
+      if (!a && !e.deleted) {
+        e.deleted=true;
+        e.name='已删除 · '+e.name.slice(0,40);
         changed=true;
-      } else if (a && (entry.revision!==a.revision||entry.deleted||entry.name!==a.name||entry.date!==a.day)) {
-        Object.assign(entry,{name:a.name,date:a.day,deleted:false,revision:a.revision});
+      } else if (a && (e.revision!==a.revision||e.deleted||e.name!==a.name||e.date!==a.day)) {
+        Object.assign(e,{name:a.name,date:a.day,deleted:false,revision:a.revision});
         changed=true;
       }
-    }
-    if (requested) {
-      const a=catalog.get(requested);
-      let target=budget.events.find(e=>e.cloudId===requested);
-      if (!target) {
-        target={id:'cloud-'+a.id,cloudId:a.id,revision:a.revision,name:a.name,date:a.day,sample:false,items:[]};
-        budget.events.push(target);
-      }
-      budget.activeId=target.id;
+      byId.set(e.cloudId,e);
+      return true;
+    });
+    const used=new Set(budget.events.map(e=>e.id));
+    for (const a of catalog.values()) {
+      if (byId.has(a.id)) continue;
+      let id='cloud-'+a.id;
+      while (used.has(id)) id+='_';
+      const entry={id,cloudId:a.id,revision:a.revision,name:a.name,date:a.day,sample:false,items:[]};
+      budget.events.push(entry);
+      byId.set(a.id,entry);
+      used.add(id);
       changed=true;
     }
-    if (!changed) return undefined;
-    return budget.events.length?budget:null;
+    const active=byId.get(selected)?.id || (used.has(budget.activeId)?budget.activeId:budget.events[0]?.id);
+    if (active!==budget.activeId) {budget.activeId=active;changed=true;}
+    return changed ? (budget.events.length?budget:null) : undefined;
   }
   function reconcile(requested='') {
     if (locked||!catalog||error) return;
+    if (!requested && queuedChoice && catalog.has(queuedChoice)) requested=queuedChoice;
     const key=route(), rows=terms(), old=rows[0];
-    const requestedActivity=catalog.get(requested);
-    if (requested && !requestedActivity) return;
-    const budget=budgets(book.get('budget'),key==='budget'?requested:'');
-    const budgetChanged=budget!==undefined;
-    let modified=false, reload=!!requested || (budgetChanged&&key==='budget');
+    const existing=new Map(rows.filter(hasSource).map(row=>[hasSource(row),row]));
+    if (requested && !catalog.has(requested)) return;
+    const additions=[...catalog.values()].filter(a=>!existing.has(a.id));
+    const activeId=requested||additions[0]?.id;
+    const budget=budgets(book.get('budget'),activeId);
     const pending=rows.filter(row=>{
       const id=hasSource(row);
       if (!id) return false;
@@ -276,60 +480,68 @@ function setupDispatch(desk,protectedError) {
       const s=row.term.slots[0];
       return row.term.deleted || row.term.revision!==a.revision || s.name!==a.name ||
         s.date!==a.day || s.time!==a.starts || s.place!==a.place ||
-        row.calendar.books[s.code]?.capacity!==a.capacity || row.event?.cloudId!==a.id;
+        row.calendar.books[s.code]?.capacity!==a.capacity || row.event?.cloudId!==a.id ||
+        row.event?.description!==a.description;
     });
-    if ((requested || pending.length || budgetChanged) && lockedTool()) {
+    const fill=key==='signin' && needsSheet(old,catalog.get(hasSource(old)));
+    if ((requested || pending.length || additions.length || budget!==undefined || fill) && lockedTool()) {
       deferred=true;
+      queuedChoice=requested;
       display();
       return;
     }
     deferred=false;
+    queuedChoice='';
     try {
+      let modified=!!(pending.length||additions.length), reload=!!requested;
       for (const row of pending) {
         const a=catalog.get(hasSource(row));
         if (row.term.slots.length!==1 || (a && row.term.slots[0].code!==code(a)))
           throw Error('后台场次结构已在本地改变，请先另存并核对。');
         if (!a) {
           retire(row);
-          notice='活动已删除，原有报名和签到已保留在「已删除记录」。';
-          if (row===old) {
-            const pos=rows.findIndex(other=>!other.term?.deleted);
-            rows.unshift(pos<0?fresh():rows.splice(pos,1)[0]);
-          }
+          notice='活动已删除，报名和签到可在「已删除记录」查看。';
         } else {
           project(row,a);
-          notice='已更新后台活动。请核对已发出的签到表及通知。';
-        }
-        modified=true;
-        if (row===old && (!key||['calendar','dashboard','signin','event','training','schedule','cert'].includes(key)))
-          reload=true;
-      }
-      if (requested && key!=='budget') {
-        const index=rows.findIndex(row=>hasSource(row)===requested);
-        const target=index<0?fresh():rows.splice(index,1)[0];
-        project(target,requestedActivity);
-        if (key==='signin') firstSheet(target,requestedActivity);
-        rows.unshift(target);
-        modified=true;
-        notice='原工作保留在「学期与场次」中。';
-      }
-      if (modified || budgetChanged) {
-        const [active,...past]=rows;
-        book.patch({...(modified?{...active,past}:{}),...(budgetChanged?{budget}:{})});
-        if (reload) {
-          book.prefill=null;
-          desk.navigate(key);
-          if (key==='training' && requestedActivity) {
-            child('tool').addEventListener('load',()=>{
-              const doc=child('tool').contentDocument;
-              doc.getElementById('date').value=requestedActivity.day;
-              doc.getElementById('topic').value=requestedActivity.name;
-            },{once:true});
-          }
+          notice='活动信息已更新，已登记的名单和收支保留。';
         }
       }
+      for (const a of additions) {
+        const row=fresh();
+        project(row,a);
+        existing.set(a.id,row);
+        rows.push(row);
+      }
+      if (additions.length) notice='已接收 '+additions.length+' 场活动。自办活动可从「学期与场次」切换。';
+      if (activeId) {
+        const target=existing.get(activeId);
+        if (target!==old) {
+          rows.splice(rows.indexOf(target),1);
+          if (Object.values(old).every(value=>value===null)) rows.shift();
+          rows.unshift(target);
+          modified=true;
+        }
+      } else if (pending.includes(old)&&old.term.deleted) {
+        const next=rows.findIndex(row=>!row.term?.deleted);
+        rows.unshift(next<0?fresh():rows.splice(next,1)[0]);
+      }
+      const [active,...past]=rows;
+      const a=catalog.get(hasSource(active));
+      if (key==='signin' && needsSheet(active,a)) {
+        firstSheet(active,a);
+        modified=reload=true;
+      }
+      const affected=!key||['calendar','dashboard','signin','event','training','schedule','cert'].includes(key);
+      if (affected&&(old!==active||pending.includes(old))||budget!==undefined&&key==='budget') reload=true;
+      if (modified || budget!==undefined)
+        book.patch({...(modified?{...active,past}:{}),...(budget!==undefined?{budget}:{})});
+      if (reload) {
+        book.prefill=null;
+        desk.navigate(key);
+      }
+      if (activeId) choice.value=activeId;
     } catch (e) {
-      notice='未改动原工作簿。'+e.message;
+      notice='活动未能写入，请刷新重试。'+e.message;
     }
     display();
     guardTool();
@@ -342,7 +554,7 @@ function setupDispatch(desk,protectedError) {
     const active=activeSource(), selected=catalog?.get(choice.value);
     const action=tools[key];
     use.disabled=!selected||!!error||refreshButton.disabled;
-    use.textContent=active?.cloudId===selected?.id && selected?'定位'+action:'引用到'+action;
+    use.textContent=active?.cloudId===selected?.id && selected?'定位'+action:'切换到'+action;
     const archived=terms().filter(row=>row.term?.deleted || row.term?.priorChecks?.length);
     $('activity-history').hidden=!archived.length;
     $('activity-history').textContent=archived.some(row=>row.term.deleted)?'已删除记录':'历史签到';
@@ -352,10 +564,11 @@ function setupDispatch(desk,protectedError) {
     info.hidden=!selected;
     const status=$('activity-status');
     let source='';
+    if (!active?.cloudId && selected) source='正在使用本地资料。';
     if (active?.cloudId && active.cloudId!==selected?.id)
       source='当前'+(key==='budget'?'预算':'分区')+' · '+active.name+'。';
     if (active?.priorChecks?.length) source+='缩额前的签到已留档。';
-    status.textContent=error || (deferred?'正在编辑，请先提交或取消，再刷新或引用活动。':source+notice);
+    status.textContent=error || (deferred?'活动有变化。完成或取消当前编辑后自动更新。':source+notice);
     status.hidden=!status.textContent;
     status.classList.toggle('sync-bad',!!error);
   }
@@ -383,7 +596,9 @@ function setupDispatch(desk,protectedError) {
     try {
       const rows=await api.activities();
       if (ticket!==epoch) return;
-      if (!Array.isArray(rows)||rows.some(a=>typeof a?.id!=='string'||!a.name||!a.revision)) throw Error();
+      if (!Array.isArray(rows)||rows.some(a=>typeof a?.id!=='string'||!a.name||!a.revision||
+          !a.day||!a.starts||!a.ends||!a.place||!Number.isInteger(a.capacity)||typeof a.description!=='string') ||
+          new Set(rows.map(a=>a.id)).size!==rows.length) throw Error();
       const first=!catalog;
       catalog=new Map(rows.map(a=>[a.id,a]));
       error='';
@@ -407,7 +622,7 @@ function setupDispatch(desk,protectedError) {
     if (key==='budget') {
       const lockHeader=()=>{
         const edit=tool.contentDocument?.getElementById('editEvent');
-        if (edit && tool===child('tool')) edit.hidden=!!activeSource()?.cloudId;
+        if (edit && tool===child('tool')) edit.hidden=!book.get('budget')||!!activeSource()?.cloudId;
       };
       if (!tool.cloudBudget) {
         tool.cloudBudget=true;
@@ -415,6 +630,14 @@ function setupDispatch(desk,protectedError) {
       }
       lockHeader();
       return;
+    }
+    if (!tool.listening) {
+      tool.listening=true;
+      tool.addEventListener('load',()=>{
+        const doc=tool.contentDocument;
+        doc?.addEventListener('close',()=>{if (deferred) bookChanged();},true);
+        doc?.addEventListener('input',()=>{if (deferred) bookChanged();});
+      },{once:true});
     }
     if (!term?.cloudId) return;
     const protect=()=>{
@@ -432,6 +655,14 @@ function setupDispatch(desk,protectedError) {
         }
       }
       if (key==='event' && !term.deleted) hide('open');
+      if (key==='training' && !term.deleted && !tool.cloudDefaults) {
+        const topic=doc.getElementById('topic'), date=doc.getElementById('date');
+        if (topic && date && !topic.value) {
+          topic.value=term.slots[0].name;
+          date.value=term.slots[0].date;
+          tool.cloudDefaults={topic:topic.value,date:date.value};
+        }
+      }
     };
     if (tool.cloudTerm===term.name) return;
     tool.cloudTerm=term.name;
@@ -470,6 +701,7 @@ function setupDispatch(desk,protectedError) {
     if (id && catalog?.has(id)) choice.value=id;
     display();
     guardTool();
+    if (route()==='signin' && id && catalog?.has(id)) reconcile();
   }
   desk.addEventListener('hashchange',routeChanged);
   child('dialog').addEventListener('close',()=>{if (deferred) bookChanged();});
@@ -478,7 +710,7 @@ function setupDispatch(desk,protectedError) {
     if (deferred) bookChanged();
   });
   watch?.observe(child('workspace'),{childList:true});
-  choice.onchange=()=>{notice='';display();};
+  choice.onchange=()=>{notice='';if (choice.value) reconcile(choice.value);else display();};
   refreshButton.onclick=()=>{notice='';return refresh();};
   use.onclick=()=>{
     if (!use.disabled && choice.value) reconcile(choice.value);
@@ -496,7 +728,7 @@ function setupDispatch(desk,protectedError) {
     $('history-box').showModal();
   };
   $('history-close').onclick=()=>$('history-box').close();
-  return {refresh,bookChanged,lock(){
+  return {refresh,bookChanged,editing:lockedTool,lock(){
     locked=true;epoch++;
     clearTimeout(reconcileTimer);
     $('history-list').replaceChildren();

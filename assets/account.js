@@ -36,7 +36,7 @@ window.Account = (() => {
   }
   const taskErrors = new Map([
     ['GC_BOOK_INPUT','请同步有效的工作簿，原始 JSON 不能超过 4 MiB。'],
-    ['GC_BOOK_CONFLICT','云端已变更。请先核对最新时间和本地内容，再手动确认同步。'],
+    ['GC_BOOK_CONFLICT','云端已更新，将自动重新核对版本。'],
     ['GC_ACTIVITY_INPUT','请核对活动名称、日期、场地、名额及北京时间。结束时间须晚于开始时间。'],
     ['GC_ACTIVITY_CONFLICT','此活动已被修改或删除。请刷新并重新核对。'],
     ['GC_TASK_INPUT','请填写标题（最多 80 字）、说明（最多 2000 字）和有效截止时间。'],
@@ -287,6 +287,7 @@ window.Account = (() => {
       }
       saveTasks(tasks);
       localStorage.removeItem(bookKey(id));
+      for (const suffix of ['',':auto',':versions']) localStorage.removeItem(deviceKey(id)+suffix);
       write(users.filter(u=>u.id!==id));
     });
   }
@@ -536,7 +537,9 @@ window.Account = (() => {
       localStorage.setItem(activitiesKey,JSON.stringify(rows.filter(a=>a.id!==id)));
     });
   }
-  return Object.freeze({syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
+  // 本机草稿与服务端快照分开存放。仅由登录外层按已核验的账号取用。
+  const deviceKey=id=>prefix+':device:'+id;
+  return Object.freeze({deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
     mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
     publishTask,withdrawTask,myTasks,submitTask,taskList,taskProgress,adminStats});
 })();

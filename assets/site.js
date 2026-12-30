@@ -54,10 +54,10 @@
   all('[data-demo]').forEach(el=>el.hidden=!demo || el.id==='demo-admin');
   all('[data-mode]').forEach(el=>{
     el.hidden=auth.mode==='live';
-    el.textContent=demo?'本地演示 · 未接后端':'后端配置无效';
+    el.textContent=demo?'本地演示 · 未接后端':auth.mode==='live'?'':'后端配置无效';
   });
   all('[data-exit]').forEach(el=>el.onclick=async()=>{
-    if (page==='workspace' && !window.confirm('退出会关闭当前工作簿并清除本页暂存。请先另存工作簿。确定退出？')) return;
+    if (page==='workspace' && !window.confirm('退出会关闭工作台。已提交的待同步更改会保存在本机，下次登录后继续同步。未提交的表单不会保留。确定退出？')) return;
     el.disabled=true;
     if ($('protected')) $('protected').hidden=true;
     center?.lock();
@@ -301,6 +301,11 @@
           else if (center) await center.refresh();
         }
       } catch(e) {
+        // 已验证的编辑页断网时仍允许记录，登录失效或角色变化仍立即锁定。
+        if (started && page==='workspace' && e.code==='network' && !$('protected').hidden) {
+          cloud?.offline();
+          return;
+        }
         lock();
         if (['login','disabled'].includes(e.code)) return go(address('login.html',e.code==='disabled'?'disabled':'required'));
         $('check-text').textContent=auth.message(e);
@@ -346,6 +351,11 @@
         say('未能打开工作台，请核对站点文件并刷新。',true);
         return;
       }
+      cloud=setupDeskCloud(desk,actor,verify);
+      await cloud.ready;
+      if ($('protected').hidden || !frame.contentWindow) return;
+      frame.hidden=false;
+      $('load')?.remove();
       if (route) frame.contentDocument.querySelector('[data-tool="'+route+'"]')?.click();
       function syncRoute(){
         const hash=desk.location.hash;
@@ -354,15 +364,15 @@
       desk.addEventListener('hashchange',syncRoute);
       syncRoute();
       $('share').disabled=false;
-      cloud=setupDeskCloud(desk,actor,verify);
       try { await auth.opened(); }
       catch (e) {
         if (['disabled','login'].includes(e.code)) return verify();
         say('未能记录打开次数。工作簿请另存到本机。',true);
       }
     },{once:true});
-    frame.srcdoc=actor.role==='admin' ? payload : memberView(payload);
-    mount.replaceChildren(frame);
+    frame.srcdoc=window.LiveDesk.prepare(actor.role==='admin' ? payload : memberView(payload));
+    frame.hidden=true;
+    mount.append(frame);
     let draft;
     $('share').onclick=()=>{
       try {

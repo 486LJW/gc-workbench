@@ -401,10 +401,11 @@
     closeButtons();
     const box=$('my-box'), entry=$('my-tasks'), submit=$('submit-task');
     let rows=[], current=null, version=0, timer, sending=false;
+    const drafts=new Map();
     const listPage=pager('my',items=>{
       const list=$('my-list');
       list.replaceChildren();
-      if (!items.length) list.append(empty('暂无进行中的任务。'));
+      if (!items.length) list.append(empty('暂无进行中的任务。管理员分配新任务后，这里会自动更新。'));
       for (const task of items) {
         const row=button('',()=>openTask(task),'my-row');
         const title=make('span');
@@ -422,6 +423,8 @@
       notice('my-notice');
     }
     function openTask(task) {
+      if (task.submitted_at) drafts.delete(task.id);
+      if (current!==task.id) $('my-note').value=drafts.get(task.id)||'';
       current=task.id;
       $('my-overview').hidden=true;
       $('my-detail').hidden=false;
@@ -469,6 +472,8 @@
         const data=await api.myTasks();
         if (run!==version || $('protected').hidden) return;
         rows=data;
+        entry.title='最近更新 '+date(new Date());
+        entry.classList.remove('sync-bad');
         if (!current) {
           $('my-overview').hidden=false;
           notice('my-notice');
@@ -481,6 +486,9 @@
         if (run!==version || blocked(e,verify)) return;
         $('pending-count').hidden=true;
         entry.setAttribute('aria-label','我的任务，暂时无法读取');
+        entry.title='任务读取失败，点击重试';
+        entry.classList.add('sync-bad');
+        timer=setTimeout(()=>refresh(),15000);
         $('my-overview').hidden=true;
         submit.disabled=true;
         notice('my-notice',api.message(e)+' 请点击刷新。',true);
@@ -491,7 +499,10 @@
       box.showModal();
       return refresh(true);
     };
-    $('my-note').oninput=()=>submit.textContent=$('my-note').value.trim()?'提交完成说明':'标记完成';
+    $('my-note').oninput=()=>{
+      if (current && !$('submission').hidden) drafts.set(current,$('my-note').value);
+      submit.textContent=$('my-note').value.trim()?'提交完成说明':'标记完成';
+    };
     $('my-back').onclick=()=>{back();refresh();};
     $('my-refresh').onclick=()=>refresh();
     box.onclose=back;
@@ -526,6 +537,7 @@
       clearTimeout(timer);
       version++;
       rows=[];
+      drafts.clear();
       back();
       $('my-list').replaceChildren();
       $('pending-count').hidden=true;

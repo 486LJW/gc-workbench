@@ -85,3 +85,30 @@
 @media print{
   #dispatch,.cloud-panel,#sync-box,#history-box{display:none!important}
 }
+
+#sync-alert{margin:0;border-radius:0;text-align:center;overflow-wrap:anywhere;padding:7px 14px;font-size:14px;max-height:18dvh;overflow:auto;flex:none}
+#sync-versions{margin-bottom:16px;padding:14px;border:1px solid var(--edge);border-radius:12px}
+#sync-versions select{width:100%;margin-top:8px;font-size:14px}
+#sync-versions .fine{margin:0}
+#sync-owner{overflow-wrap:anywhere}
+#sync-retry,.desk-bar .sync-bad{color:#fff;background:var(--danger);padding-inline:10px;border-radius:10px}
+#sync-retry{min-height:34px}
+#desk[hidden]{display:none}
+#activity-choice{min-width:0}
+#book-empty{overflow-wrap:anywhere}
+#books-list .book-pick{min-height:54px}
+@media(max-width:450px){
+  .desk-bar:has(#sync-retry:not([hidden])) #sync-open{flex:1 1 65%;width:auto}
+  #sync-retry{order:3}
+  .desk-bar:has(#sync-retry:not([hidden])){padding-bottom:5px}
+  #activity-info{max-height:4.6em;overflow:auto}
+  #sync-alert{font-size:13px}
+}
+@media(max-height:520px){
+  #dispatch{max-height:23dvh}
+  .desk-bar button,.desk-bar a{min-height:34px}
+}
+
+.sync-new-book{margin-top:20px;border-top:1px solid var(--edge);padding-top:14px}
+.sync-new-book summary{color:var(--link);font-size:14px;cursor:pointer;font-weight:600}
+#sync-new{margin-top:6px}

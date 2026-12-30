@@ -33,7 +33,7 @@ function cloudRecords(raw) {
     "A22": "案例回课与三方复盘"
 };
   const time=v=>v?CloudView.stamp(v):'';
-  const groups=['报名与签到','签到表','培训','设备','物资','预算','单场活动'];
+  const groups=['报名与签到','签到表','培训','设备','物资','预算','单场活动','场地与布局','排班与档案','失物招领','问答与待核','估算'];
   const records=[];
   function add(group,title,...parts) {
     const detail=parts.filter(x=>x!==''&&x!=null).join(' · ');
@@ -41,16 +41,17 @@ function cloudRecords(raw) {
   }
   const terms=[{
     term:get('desk.term'),calendar:get('gc-calendar.spring-2027.v1'),training:get('gc.training.sessions.v1'),
-    signin:get('gc.signin.v1'),link:get('desk.roster'),sheets:get('desk.rolls'),event:get('desk.event')
+    signin:get('gc.signin.v1'),link:get('desk.roster'),sheets:get('desk.rolls'),event:get('desk.event'),schedule:get('gc-practice-schedule-v1'),cert:get('desk.cert')
   },...get('desk.otherTerms')||[]];
   let registered=0, arrived=0, waiting=0, people=0, present=0, late=0, sessions=0, visits=0, pages=0;
   for (const row of terms) {
     const t=row.term;
-    const source=t?.cloudId?t.name+' · 第 '+t.revision+' 版':t?.name||'2027 春季学期（参考排期）';
+    const source=t?.cloudId?t.name+' · 第 '+t.revision+' 版':t?.name||(row.calendar?'2027 春季学期（参考排期）':'未设置学期');
     const slots=new Map((t?.slots||[]).map(s=>[s.code,s]));
     for (const [key,b] of Object.entries(row.calendar?.books||{})) {
       const slot=slots.get(key);
       const label=[source,key,slot?.name||reference[key],slot?.date,slot?.time,slot?.place].filter(Boolean).join(' · ');
+      if (slot&&!b.entries.length) add(0,slot.name,label,'名额 '+(b.capacity??'待定'),'暂无报名');
       for (const [i,r] of b.entries.entries()) {
         registered++;
         const wait=i>=(b.capacity??0);
@@ -76,6 +77,11 @@ function cloudRecords(raw) {
       add(2,s.topic+' · '+s.participants.length+' 人',s.date,source,'讲师 '+s.instructor,
         '学员 '+s.participants.join('、'),s.feedback);
     }
+    for (const [week,w] of Object.entries(row.schedule?.weeks||{})) {
+      add(8,'第 '+week+' 周带练',source,w.start,w.generated?'已排班':'试排中',
+          w.roster.map(r=>r.id+(r.active?'':'（已退出）')).join('、'));
+    }
+    for (const r of row.cert?.rows||[]) add(8,'证书 · '+r.recipient,source,r.award,row.cert.fields.event);
     const e=row.event;
     if (e) {
       pages++;
@@ -86,6 +92,7 @@ function cloudRecords(raw) {
   const devices=get('gc.equipment.v1')||[];
   for (const d of devices) add(3,(d.sample?'示例 · ':'')+d.name+' · '+d.status,d.code,d.location,'点检 '+d.date);
   for (const d of get('gc.maintenance.v1')||[]) {
+    if (!d.records.length) add(3,'未维护 · '+d.name,d.code,d.location);
     for (const r of d.records) add(3,'维护 · '+d.name,d.code,d.location,r.date,r.content,r.owner,r.next?'下次 '+r.next:'');
   }
   const items=get('gc-inventory-v1')?.items||[], returns=get('desk.inventory.returns')||[];
@@ -126,6 +133,20 @@ function cloudRecords(raw) {
           '预算 '+money(r.planned),'实际 '+money(r.actual),r.note);
     }
   }
+  for (const r of get('desk.rooms')||[]) add(7,r.name,r.id,r.capacity+' 人');
+  for (const r of get('gc-room-booking.v1')||[]) add(7,r.room+' · '+r.purpose,r.date,r.start+'–'+r.end+' 时',r.borrower);
+  const layout=get('desk.layout');
+  if (layout) add(7,'布局 · '+layout.name,layout.elements.map(r=>r.name).join('、'));
+  for (const r of get('gc.member.track.v1')?.records||[])
+    add(8,r.name,r.id,'已完成 '+r.completed.length+' 周',r.works.map(x=>x.title).join('、'),r.milestones.map(x=>x.text).join('、'));
+  for (const r of get('gc.lost-found.v1')?.items||[]) add(9,r.name,r.id,r.place,r.foundAt,r.claim?'已领取':'待认领');
+  for (const q of get('desk.faq')||[]) add(10,q.question,q.category,q.answer);
+  for (const q of get('desk.pending')||[]) add(10,q,'待核');
+  const estimate=get('desk.estimate');
+  for (const [kind,lines] of estimate?.drafts||[]) {
+    for (const line of lines) add(11,line.name,({workshop:'工作坊',lecture:'讲座',review:'评审',exchange:'交流'})[kind],
+      '单价 '+line.price+' 元',line.qty===null?'按人数估算':line.qty+line.unit);
+  }
   const totals=[
     '报名 '+registered+' 人次 · 候补 '+waiting+' · 已签到 '+arrived,
     '名单 '+people+' 人次 · 到场 '+present+'（含迟到 '+late+'）',
@@ -133,7 +154,7 @@ function cloudRecords(raw) {
     '在册 '+devices.filter(d=>!d.sample).length+' 台',
     '单件 '+items.length+'（借出 '+items.filter(r=>r.status==='借出').length+'） · 台账 '+stock+' 件（在借 '+lent+'）',
     '预算收入 '+money(plannedIncome)+' · 支出 '+money(plannedExpense)+'，实际收入 '+money(income)+' · 支出 '+money(expense),
-    pages+' 页'
+    pages+' 页',...groups.slice(7).map((_,i)=>records.filter(r=>r.group===7+i).length+' 条')
   ];
   return {groups,totals,records};
 }
@@ -141,6 +162,7 @@ function cloudRecords(raw) {
 function setupCloudAdmin(verify) {
   const $=id=>document.getElementById(id), api=window.Account;
   const {el,code,brief,stamp,download}=CloudView;
+  let picked=null;
   let active='', version=0, reading=0, accounts=[], snapshot=null, model=null, page=0, editing=null;
   const action=(title,fn,cls='text-action')=>{
     const b=el('button',title,cls);
@@ -160,7 +182,7 @@ function setupCloudAdmin(verify) {
   }
   function clearBook(message='选择成员查看记录。') {
     reading++;
-    snapshot=model=null;
+    picked=snapshot=model=null;
     $('book-content').hidden=true;
     $('book-empty').hidden=false;
     $('book-empty').textContent=message;
@@ -172,16 +194,18 @@ function setupCloudAdmin(verify) {
   function roster() {
     const query=$('book-search').value.trim().toLowerCase();
     const matches=accounts.filter(row=>row.email.toLowerCase().includes(query));
-    $('books-count').textContent='已同步 '+matches.length+' / '+accounts.length+' 个账号';
+    const synced=accounts.filter(r=>r.synced_at).length;
+    $('books-count').textContent='共 '+accounts.length+' 人 · 已同步 '+synced+' · 未同步 '+(accounts.length-synced)+
+      (query?' · 匹配 '+matches.length+' 人':'');
     const list=$('books-list');
     list.replaceChildren();
     for (const row of matches) {
       const b=action('',()=>read(row),'book-pick');
-      b.append(el('b',row.email),el('small',(row.enabled?'':'已停用 · ')+stamp(row.synced_at)));
-      b.setAttribute('aria-pressed',String(snapshot?.user_id===row.user_id));
+      b.append(el('b',row.email),el('small',(row.enabled?'':'已停用 · ')+(row.synced_at?'最近同步 '+stamp(row.synced_at):'尚未同步')));
+      b.setAttribute('aria-pressed',String(picked===row.user_id));
       list.append(b);
     }
-    if (!matches.length) list.append(el('p',accounts.length?'没有匹配账号。':'暂无同步记录。','center-empty'));
+    if (!matches.length) list.append(el('p',accounts.length?'没有匹配账号。':'还没有成员。成员注册后会显示在这里。','center-empty'));
   }
   function records(index=0) {
     if (!model) return;
@@ -209,6 +233,12 @@ function setupCloudAdmin(verify) {
   async function read(row) {
     say('books-notice');
     clearBook('正在读取工作簿…');
+    picked=row.user_id;
+    roster();
+    if (!row.synced_at) {
+      $('book-empty').textContent=row.email+' 尚未同步。成员打开工作台并提交更改后，记录会自动同步到这里。';
+      return;
+    }
     const ticket=reading;
     try {
       const data=await api.adminWorkbook(row.user_id);
@@ -261,7 +291,7 @@ function setupCloudAdmin(verify) {
     editing=row;
     for (const key of fields) $('event-'+key).value=row?.[key]??'';
     $('event-heading').textContent=row?'编辑活动':'发布活动';
-    $('event-source').textContent=row?code(row)+' · 保存后已引用的工具会更新，原名单保留。':'每场活动使用固定编号。活动时间按北京时间填写，结束须在当日。';
+    $('event-source').textContent=row?code(row)+' · 保存后成员工作簿将自动更新，已登记的名单和收支保留。':'每场活动使用固定编号。活动时间按北京时间填写，结束须在当日。';
     $('event-save').textContent=row?'保存修改':'确认发布';
     say('event-error');
     $('event-box').showModal();
@@ -307,7 +337,14 @@ function setupCloudAdmin(verify) {
       buttons.append(action('编辑',()=>edit(row)),del);
       card.append(info,buttons);list.append(card);
     }
-    if (!rows.length) list.append(el('p','还没有活动。发布后，成员可在工作台中引用。','center-empty'));
+    if (!rows.length) list.append(el('p','还没有活动。点击「发布活动」后，成员的工作台会自动接收。','center-empty'));
+  }
+  async function directory() {
+    const [users,stamps]=await Promise.all([api.list(),api.adminWorkbooks()]);
+    const times=new Map(stamps.map(row=>[row.user_id,row.synced_at]));
+    return users.filter(u=>u.role==='member').map(({id,email,enabled})=>({
+      user_id:id,email,enabled,synced_at:times.get(id)??null
+    })).sort((a,b)=>(b.synced_at||'').localeCompare(a.synced_at||'')||a.email.localeCompare(b.email));
   }
   async function load(message='',background=false) {
     const members=active==='members';
@@ -317,20 +354,28 @@ function setupCloudAdmin(verify) {
     button.disabled=true;
     if (!background) say(box);
     try {
-      const rows=await (members?api.adminWorkbooks():api.activities());
+      const rows=await (members?directory():api.activities());
       if (ticket!==version) return;
       if (members) {
-        const was=snapshot && rows.find(r=>r.user_id===snapshot.user_id);
-        if (!background || snapshot && was?.synced_at!==snapshot.synced_at)
-          clearBook(snapshot?'请重新选择成员以读取最新工作簿。':undefined);
+        const selected=rows.find(r=>r.user_id===picked);
+        const prior=accounts.find(r=>r.user_id===picked);
         accounts=rows;
+        if (!selected) clearBook();
         roster();
+        if (selected && (!background||prior?.synced_at!==selected.synced_at)) await read(selected);
       } else events(rows);
-      if (message) say(box,message);
-    } catch (e) { if (ticket===version) problem(box,e); }
+      if (message || $(box).classList.contains('bad')) say(box,message);
+    } catch (e) { if (ticket===version) {if (!background) clearBook(); problem(box,e);} }
     finally { if (ticket===version) button.disabled=false; }
   }
   $('events-refresh').onclick=$('books-refresh').onclick=()=>load();
+  function updateDirectory() {
+    if (active==='members' && !document.hidden && !$('books-refresh').disabled) load('',true);
+  }
+  addEventListener('storage',e=>{
+    if (api.mode==='demo' && e.key?.includes(':workbook:')) updateDirectory();
+  });
+  setInterval(updateDirectory,15000);
   function select(key) {
     version++;
     active=key;
