@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' about:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>管理后台 · 工创工作台</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="assets/site.css">
+  <script defer src="supabase-config.js"></script>
+  <script defer src="assets/account.js"></script>
+  <script defer src="assets/site.js"></script>
+</head>
+<body data-page="admin" class="admin">
+  <noscript>请启用 JavaScript 以验证登录状态。</noscript>
+  <section id="checkpoint" class="checkpoint">
+    <a class="logo" href="index.html"><img src="assets/mark.svg" alt="" width="34" height="34">工创中心</a>
+    <p id="check-text" role="status">正在核对账号权限…</p>
+    <button type="button" id="retry" class="pill primary" hidden>重新验证</button>
+    <a href="login.html" hidden id="relogin">前往登录</a>
+  </section>
+  <div id="protected" hidden>
+    <header class="mast">
+      <div class="wrap bar">
+        <a class="logo" href="index.html"><img src="assets/mark.svg" width="32" height="32" alt="">工创中心</a>
+        <div class="ident"><span data-mode class="mode">正在检查配置</span><a href="app.html">工作台</a><button type="button" data-exit>退出</button></div>
+      </div>
+    </header>
+    <main class="wrap manager">
+      <div class="manager-heading"><div><h1>管理后台</h1><p>管理员 <span data-email></span></p></div><button class="pill secondary" type="button" id="refresh">刷新列表</button></div>
+      <p class="demo-note" data-demo hidden>以下均为本地演示数据。启用、停用和删除只影响此浏览器的示例账号。</p>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <div class="user-head">
+        <h2>注册用户<span id="total"></span></h2>
+        <div class="search-row">
+          <input id="query" type="search" aria-label="按邮箱搜索" placeholder="搜索邮箱" autocomplete="off">
+          <select id="state" aria-label="按账号状态筛选"><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr">注册账号、角色、最近使用和管理操作</caption>
+          <thead><tr><th>邮箱 / 注册日期</th><th>角色</th><th>状态</th><th>打开次数</th><th>最近打开工作台</th><th>管理操作</th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+        <p id="empty" role="status">正在读取列表…</p>
+      </div>
+      <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
+    </main>
+    <dialog id="detail" aria-labelledby="detail-heading">
+      <h2 id="detail-heading">数据概要</h2>
+      <p id="detail-email"></p>
+      <p id="activity"></p>
+      <dl class="meter">
+          <div><dt>报名人次</dt><dd id="registrations">—</dd></div>
+          <div><dt>签到人次</dt><dd id="attendance">—</dd></div>
+          <div><dt>培训场次</dt><dd id="trainings">—</dd></div>
+          <div><dt>在册设备</dt><dd id="equipment">—</dd></div>
+        </dl>
+      <p id="timestamp"></p>
+      <div class="actions"><button type="button" class="pill primary" id="close-detail">关闭</button></div>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="change-heading">
+      <h2 id="change-heading">确认操作</h2>
+      <p id="target"></p>
+      <p id="consequence"></p>
+      <p class="notice" role="alert" id="change-error" hidden></p>
+      <div class="actions"><button type="button" id="cancel" class="pill secondary" autofocus>取消</button><button id="apply" type="button" class="pill">确认</button></div>
+    </dialog>
+  </div>
+</body>
+</html>

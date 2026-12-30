@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".25" stop-color="#f4f9ff"/>
+      <stop offset=".59" stop-color="#c2ddfb"/><stop offset="1" stop-color="#f7f9fc"/>
+    </linearGradient>
+    <linearGradient id="veil" x1=".12" y1="0" x2=".17" y2=".79">
+      <stop stop-color="#fff"/><stop offset=".34" stop-color="#c3ebff"/>
+      <stop offset=".57" stop-color="#9bcdff"/><stop offset=".76" stop-color="#71a7ee"/>
+      <stop offset="1" stop-color="#f1f6fe"/>
+    </linearGradient>
+    <linearGradient id="satin" x1=".11" y1=".06" x2=".23" y2=".73">
+      <stop stop-color="#f6fbff"/><stop offset=".12" stop-color="#d1f0ff"/><stop offset=".26" stop-color="#99d1ff"/>
+      <stop offset=".4" stop-color="#6da9ff"/><stop offset=".53" stop-color="#447df3"/><stop offset=".68" stop-color="#95befc"/>
+      <stop offset="1" stop-color="#f4f7fd"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".91" y1="0" x2="1" y2=".64">
+      <stop stop-color="#fff"/><stop offset=".2" stop-color="#dcf7ff"/>
+      <stop offset=".42" stop-color="#8dc3ff"/><stop offset=".7" stop-color="#6190ff"/><stop offset=".91" stop-color="#bad4ff"/>
+      <stop offset="1" stop-color="#f1f6ff"/>
+    </linearGradient>
+    <linearGradient id="floor" x2="0" y2="1">
+      <stop stop-color="#f7f9fc" stop-opacity="0"/><stop offset=".85" stop-color="#f7f9fc"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1600V800H0Z"/>
+  <path fill="url(#veil)" d="M0 99C210 165 308 413 734 419C1060 424 1295 190 1600 87V800H0Z"/>
+  <path fill="url(#satin)" d="M0 197C210 242 439 506 774 565L0 729Z"/>
+  <path fill="url(#edge)" d="M1600 131C1369 303 1140 449 842 495L934 762H1600Z"/>
+  <path d="M0 197C210 242 439 506 774 565M1600 131C1369 303 1140 449 842 495" stroke="#fff" stroke-opacity=".85" stroke-width="1.5" fill="none"/>
+  <path fill="#eef7ff" opacity=".42" d="M0 485C198 537 524 480 780 441C1102 394 1499 293 1600 266V721H0Z"/>
+  <path fill="url(#floor)" d="M0 316H1600V800H0Z"/>
+</svg>

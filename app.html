@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' about:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>工作台 · 工创工作台</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="assets/site.css">
+  <script defer src="supabase-config.js"></script>
+  <script defer src="assets/account.js"></script>
+  <script defer src="assets/site.js"></script>
+</head>
+<body data-page="workspace" class="workspace">
+  <noscript>请启用 JavaScript 以验证登录状态。</noscript>
+  <section id="checkpoint" class="checkpoint">
+    <a class="logo" href="index.html"><img src="assets/mark.svg" alt="" width="34" height="34">工创中心</a>
+    <p id="check-text" role="status">正在核对账号权限…</p>
+    <button type="button" id="retry" class="pill primary" hidden>重新验证</button>
+    <a href="login.html" hidden id="relogin">前往登录</a>
+  </section>
+  <main id="protected" hidden>
+    <header class="desk-bar">
+      <a class="home-link" href="index.html">‹ 首页</a>
+      <span data-mode class="mode">正在检查配置</span>
+      <span data-email class="email"></span>
+      <button id="share" type="button" disabled>提交概要</button>
+      <a href="admin.html" data-admin hidden>管理后台</a>
+      <button type="button" data-exit>退出</button>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
+    <dialog id="share-box" aria-labelledby="share-heading">
+      <h2 id="share-heading">提交工作簿概要</h2>
+      <p>仅把以下四项合计数交给管理员。确认后将替换上次概要，名单、明细与文件仍留在本机。</p>
+      <dl class="meter">
+          <div><dt>报名人次</dt><dd id="registrations">—</dd></div>
+          <div><dt>签到人次</dt><dd id="attendance">—</dd></div>
+          <div><dt>培训场次</dt><dd id="trainings">—</dd></div>
+          <div><dt>在册设备</dt><dd id="equipment">—</dd></div>
+        </dl>
+      <p data-demo hidden>演示数据只保存在此浏览器。</p>
+      <p class="notice" id="share-error" role="alert" hidden></p>
+      <div class="actions"><button type="button" class="pill secondary" id="share-cancel">取消</button><button type="button" class="pill primary" id="share-submit">确认提交</button></div>
+    </dialog>
+  </main>
+</body>
+</html>

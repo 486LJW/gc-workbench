@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' about:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>注册账号 · 工创工作台</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="stylesheet" href="assets/site.css">
+  <script defer src="supabase-config.js"></script>
+  <script defer src="assets/account.js"></script>
+  <script defer src="assets/site.js"></script>
+</head>
+<body data-page="register" class="auth">
+  <noscript>请启用 JavaScript 以验证登录状态。</noscript>
+  <header class="wrap bar"><a class="logo" href="index.html"><img src="assets/mark.svg" width="32" height="32" alt="">工创中心</a><a class="back" href="index.html">返回首页</a></header>
+  <main class="account-panel">
+    <h1>注册账号</h1>
+    <p class="sub">用邮箱创建你的工创工作台账号。</p>
+    <div class="mode-box"><span class="mode" data-mode>正在检查配置</span><p data-demo hidden>仅作演示。请使用虚构邮箱及独立测试密码，示例账号保存在此浏览器中。</p></div>
+    <p id="notice" role="status" class="notice" hidden></p>
+    <form id="auth-form" method="post">
+      <label for="email">邮箱地址</label>
+      <input type="email" id="email" autocomplete="email" required maxlength="254" placeholder="name@example.com" inputmode="email" spellcheck="false" autocapitalize="none">
+      <label for="password">密码</label>
+      <div class="password"><input id="password" type="password" required maxlength="128" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符"><button type="button" id="reveal" aria-pressed="false">显示</button></div>
+      <label for="repeat">确认密码</label>
+      <input id="repeat" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="再输入一次密码">
+      <button type="submit" id="submit" class="pill primary" disabled>注册账号</button>
+    </form>
+    <p class="switch-auth">已有账号？ <a id="switch" href="login.html">去登录</a></p>
+    <p class="fine">管理后台记录注册邮箱、工作台打开次数和时间。工作簿由你另存到本机。</p>
+  </main>
+</body>
+</html>
