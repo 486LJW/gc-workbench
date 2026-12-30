@@ -8,8 +8,10 @@
   <title>工作台 · 工创工作台</title>
   <link rel="icon" href="assets/mark.svg">
   <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/center.css">
   <script defer src="supabase-config.js"></script>
   <script defer src="assets/account.js"></script>
+  <script defer src="assets/center.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="workspace" class="workspace">
@@ -25,12 +27,45 @@
       <a class="home-link" href="index.html">‹ 首页</a>
       <span data-mode class="mode" hidden>正在检查配置</span>
       <span data-email class="email"></span>
+      <button id="my-tasks" type="button" aria-haspopup="dialog" hidden>我的任务<span id="pending-count" hidden></span></button>
       <button id="share" type="button" disabled>提交概要</button>
       <a href="admin.html" data-admin hidden>管理后台</a>
       <button type="button" data-exit>退出</button>
     </header>
     <p id="notice" class="notice" role="status" hidden></p>
     <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
+    <dialog class="center-dialog" id="my-box" aria-labelledby="my-heading">
+      <div class="center-head">
+        <h2 id="my-heading">我的任务</h2>
+        <div class="center-tools">
+          <button type="button" class="text-action" id="my-refresh">刷新</button>
+          <button type="button" class="dismiss" data-close="my-box" aria-label="关闭我的任务">×</button>
+        </div>
+      </div>
+      <p class="notice" role="status" id="my-notice" hidden></p>
+      <section id="my-overview" aria-label="当前任务">
+        <p class="fine" id="my-summary"></p>
+        <div id="my-list"></div>
+        <div class="pager" id="my-pages"></div>
+      </section>
+      <section id="my-detail" hidden aria-labelledby="my-title">
+        <button class="text-action" type="button" id="my-back">‹ 返回列表</button>
+        <h3 id="my-title"></h3>
+        <p class="fine" id="my-due"></p>
+        <p class="prose" id="my-description"></p>
+        <form id="submission" autocomplete="off">
+          <label>完成说明<span class="field-hint">（选填，最多 1000 字）</span>
+            <textarea rows="4" id="my-note" maxlength="1000" placeholder="简述完成情况，或直接标记完成"></textarea>
+          </label>
+          <p class="fine">提交后管理员可以查看，内容不能修改。</p>
+          <div class="actions"><button class="pill primary" id="submit-task" type="submit">标记完成</button></div>
+        </form>
+        <div id="my-receipt" hidden>
+          <p class="receipt-time" id="my-time"></p>
+          <p class="prose" id="my-response"></p>
+        </div>
+      </section>
+    </dialog>
     <dialog id="share-box" aria-labelledby="share-heading">
       <h2 id="share-heading">提交工作簿概要</h2>
       <p>仅把以下四项合计数交给管理员。确认后将替换上次概要，名单、明细与文件仍留在本机。</p>

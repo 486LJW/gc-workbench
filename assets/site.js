@@ -11,7 +11,7 @@
   const route = /^[a-z]{1,24}$/.test(tool) ? tool : '';
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
-  let clearAwards;
+  let clearAwards, center;
   const metrics = ['registrations','attendance','trainings','equipment'];
   function address(file,note='') {
     const query = new URLSearchParams();
@@ -59,9 +59,11 @@
   all('[data-exit]').forEach(el=>el.onclick=async()=>{
     if (page==='workspace' && !window.confirm('退出会关闭当前工作簿并清除本页暂存。请先另存工作簿。确定退出？')) return;
     el.disabled=true;
-    clearAwards?.();
-    if ($('mount')) $('mount').replaceChildren();
     if ($('protected')) $('protected').hidden=true;
+    center?.lock();
+    clearAwards?.();
+    for (const dialog of all('dialog')) if (dialog.open) dialog.close();
+    if ($('mount')) $('mount').replaceChildren();
     try { await auth.logout(); go('login.html?note=out'); }
     catch { go('login.html?note=localout'); }
   });
@@ -227,9 +229,10 @@
   function protectedPage() {
     let started=false, checking=false, initialId, initialRole, queued=false;
     const lock=()=>{
+      $('protected').hidden=true;
+      center?.lock();
       clearAwards?.();
       for (const dialog of all('dialog')) if (dialog.open) dialog.close();
-      $('protected').hidden=true;
       $('checkpoint').hidden=false;
     };
     const verify=async()=>{
@@ -253,11 +256,33 @@
           initialId=actor.id;
           initialRole=actor.role;
           if (page==='admin') {
-            clearAwards=setupAwards(initialId,verify);
+            center=setupTaskCenter(verify);
+            const selectPanel=id=>{
+              for (const key of ['accounts','tasks','stats','awards']) {
+                $(key).hidden=key!==id;
+                $(key+'-tab').setAttribute('aria-pressed',String(key===id));
+              }
+              if (id!=='accounts') say();
+              if (!$('protected').hidden) {
+                history.replaceState(null,'',location.pathname+'#'+id);
+                if (id==='tasks'||id==='stats') center.refresh();
+                else if (id==='accounts') $('refresh').onclick?.();
+              }
+            };
+            clearAwards=setupAwards(initialId,verify,selectPanel);
+            const tab=location.hash.slice(1);
+            if (['awards','tasks','stats'].includes(tab)) $(tab+'-tab').click();
             await manager(verify);
-          } else await mountDesk(verify,actor.role==='admin');
+          } else {
+            if (actor.role==='member') {
+              center=setupMemberTasks(verify);
+              center.refresh();
+            }
+            await mountDesk(verify,actor.role==='admin');
+          }
           started=true;
-        } else if (page==='admin') await $('refresh').onclick();
+        } else if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
+        else if (center) await center.refresh();
       } catch(e) {
         lock();
         if (['login','disabled'].includes(e.code)) return go(address('login.html',e.code==='disabled'?'disabled':'required'));
@@ -377,9 +402,9 @@
       $('target').textContent=row.email;
       $('change-heading').textContent=label+'账号？';
       $('consequence').textContent={
-        remove:'账号、角色、打开记录与概要将永久删除。此操作无法撤销。本机另存的工作簿不受影响。',
+        remove:'账号、角色、打开记录、概要及该账号的任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
         enable:'此账号可以重新登录工作台。',
-        disable:'此账号将不能登录或提交概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
+        disable:'此账号将不能登录、提交任务或概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
       }[kind];
       say('',false,'change-error');
       $('apply').textContent='确认'+label;
@@ -425,8 +450,10 @@
       catch(e) {
         rows=[];draw();
         if (['forbidden','disabled','login'].includes(e.code)) {
-          clearAwards?.();
           $('protected').hidden=true;
+          center?.lock();
+          clearAwards?.();
+          for (const dialog of all('dialog')) if (dialog.open) dialog.close();
           if (e.code==='forbidden') go('index.html?note=denied');
           else go(address('login.html',e.code==='disabled'?'disabled':'required'));
         } else say(auth.message(e),true);

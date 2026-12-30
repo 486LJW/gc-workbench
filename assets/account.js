@@ -17,6 +17,7 @@ window.Account = (() => {
   const prefix = 'gc.center.v1:' + location.pathname.replace(/[^/]*$/, '') + ':' + (demo ? 'demo' : url);
   const sessionKey = prefix + ':session';
   const usersKey = prefix + ':users';
+  const tasksKey = prefix + ':tasks';
   const eventKey = prefix + ':logout';
   // 同一来源的不同 Pages 子目录，或演示切换为正式项目，也不能复用上一个账号的暂存。
   const ownerKey = 'gc.center.v1:book-owner';
@@ -31,6 +32,16 @@ window.Account = (() => {
   function message(error) {
     return error instanceof AccountError ? error.message : '操作未完成。请检查站点存储权限和网络后重试。';
   }
+  const taskErrors = new Map([
+    ['GC_TASK_INPUT','请填写标题（最多 80 字）、说明（最多 2000 字）和有效截止时间。'],
+    ['GC_TASK_DUE','截止时间须晚于当前时间。'],
+    ['GC_TASK_TARGETS','请至少选择一名已启用的普通成员。若名单已变化，请重新打开发布窗口。'],
+    ['GC_TASK_CLOSED','任务已撤回、已结束或不在你的任务列表中。'],
+    ['GC_TASK_DONE','已经提交过此任务，不能重复提交。'],
+    ['GC_TASK_NOTE','完成说明最多 1000 字。'],
+    ['GC_TASK_CONFLICT','发布内容已变化，请刷新列表核对后再发布。']
+  ]);
+  function taskError(code) { fail(taskErrors.get(code),code); }
   function checkConfig() {
     if (mode === 'error') fail('后端配置缺失或无效。请核对项目地址和公开密钥。','config');
   }
@@ -116,6 +127,7 @@ window.Account = (() => {
     finally { clearTimeout(timer); }
     if (response.ok) return result;
     const code = result?.error_code || result?.code;
+    if (taskErrors.has(result?.message)) taskError(result.message);
     if (code==='user_banned' || result?.message==='GC_DISABLED') fail('账号已停用，请联系管理员。','disabled');
     if (code==='email_not_confirmed') fail('请先在邮箱确认注册，再回来登录。');
     if (code==='user_already_exists' || code==='email_exists') fail('邮箱已注册，请直接登录。');
@@ -226,7 +238,7 @@ window.Account = (() => {
       if (e.key===eventKey && e.newValue && JSON.parse(e.newValue).id===readSession()?.id) {
         reset();
         callback();
-      } else if (demo && (e.key===usersKey || e.key===null)) callback();
+      } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===null)) callback();
     });
     addEventListener('pageshow',e=>{ if (e.persisted) callback(); });
     document.addEventListener('visibilitychange',()=>{ if (!document.hidden) callback(); });
@@ -259,9 +271,17 @@ window.Account = (() => {
   async function remove(id) {
     checkConfig();
     if (!demo) return rpc('gc_delete_user',{p_user:id});
-    const users=records();
-    localTarget(users,id);
-    write(users.filter(u=>u.id!==id));
+    return localChange(()=>{
+      const users=records();
+      localTarget(users,id);
+      const tasks=localTasks();
+      for (const t of tasks) {
+        t.targets=t.targets.filter(uid=>uid!==id);
+        t.submissions=t.submissions.filter(s=>s.user_id!==id);
+      }
+      saveTasks(tasks);
+      write(users.filter(u=>u.id!==id));
+    });
   }
   async function opened() {
     checkConfig();
@@ -282,5 +302,148 @@ window.Account = (() => {
     row.summary=summary;row.shared_at=now();
     write(users);
   }
-  return Object.freeze({mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share});
+  // 本地模式存放发布时的名单。支持 Web Locks 的浏览器中，同源各标签页按顺序修改任务。
+  function localChange(change) {
+    return navigator.locks?.request ? navigator.locks.request(tasksKey,change) : change();
+  }
+  const localTasks=()=>JSON.parse(localStorage.getItem(tasksKey)||'[]');
+  const saveTasks=tasks=>localStorage.setItem(tasksKey,JSON.stringify(tasks));
+  const state=(task,at)=>task.withdrawn_at?'withdrawn':task.due_at<=at?'ended':'active';
+  const counts=(tasks,at)=>tasks.map(t=>({
+    id:t.id,title:t.title,scope:t.scope,created_at:t.created_at,due_at:t.due_at,withdrawn_at:t.withdrawn_at,
+    status:state(t,at),total:t.targets.length,done:t.submissions.length
+  }));
+  function findTask(tasks,id) {
+    const item=tasks.find(t=>t.id===id);
+    if (!item) taskError('GC_TASK_CLOSED');
+    return item;
+  }
+  async function publishTask({id,title,description,due_at,scope,users=[]}) {
+    checkConfig();
+    const data=demo?records():null;
+    const actor=demo?localActor(data,true):null;
+    title=String(title??'').trim();
+    description=String(description??'').trim();
+    if (!title || !description || title.length>80 || description.length>2000 ||
+        !due_at || !Number.isFinite(Date.parse(due_at))) taskError('GC_TASK_INPUT');
+    if (!Array.isArray(users) || !['all','selected'].includes(scope) ||
+        (scope==='all')!==!users.length || new Set(users).size!==users.length) taskError('GC_TASK_TARGETS');
+    due_at=new Date(due_at).toISOString();
+    id=id||crypto.randomUUID();
+    if (!demo) return rpc('gc_publish_task',{p_id:id,p_title:title,p_description:description,
+      p_due_at:due_at,p_scope:scope,p_users:users});
+    return localChange(()=>{
+      const rows=records();
+      if (localActor(rows,true).id!==actor.id) fail('登录状态已变化。','login');
+      const tasks=localTasks(), prior=tasks.find(t=>t.id===id);
+      if (prior) {
+        if (prior.created_by===actor.id && prior.title===title && prior.description===description &&
+            prior.due_at===due_at && prior.scope===scope &&
+            (scope==='all' || (prior.targets.length===users.length && users.every(uid=>prior.targets.includes(uid))))) return id;
+        taskError('GC_TASK_CONFLICT');
+      }
+      const selected=new Set(users);
+      const targets=rows.filter(u=>u.role==='member' && u.enabled &&
+        (scope==='all'||selected.has(u.id))).map(u=>u.id);
+      if (!targets.length || (scope==='selected' && targets.length!==users.length)) taskError('GC_TASK_TARGETS');
+      const created_at=now();
+      if (due_at<=created_at) taskError('GC_TASK_DUE');
+      tasks.unshift({id,title,description,due_at,scope,targets,created_by:actor.id,created_at,
+        withdrawn_at:null,withdrawn_by:null,submissions:[]});
+      saveTasks(tasks);
+      return id;
+    });
+  }
+  async function withdrawTask(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_withdraw_task',{p_task:id});
+    return localChange(()=>{
+      const actor=localActor(records(),true);
+      const tasks=localTasks(), t=findTask(tasks,id), stamp=now();
+      if (state(t,stamp)!=='active') taskError('GC_TASK_CLOSED');
+      t.withdrawn_at=stamp;
+      t.withdrawn_by=actor.id;
+      saveTasks(tasks);
+    });
+  }
+  async function myTasks() {
+    checkConfig();
+    if (!demo) return rpc('gc_my_tasks');
+    const actor=localActor(records()), at=now();
+    return localTasks().filter(t=>t.targets.includes(actor.id) && state(t,at)==='active').map(t=>{
+      const {id,title,description,created_at,due_at}=t;
+      const s=t.submissions.find(x=>x.user_id===actor.id);
+      return {id,title,description,created_at,due_at,submitted_at:s?.submitted_at??null,note:s?.note??null};
+    }).sort((a,b)=>Number(!!a.submitted_at)-Number(!!b.submitted_at)||a.due_at.localeCompare(b.due_at));
+  }
+  async function submitTask(id,note='') {
+    checkConfig();
+    note=String(note??'').trim();
+    if (note.length>1000) taskError('GC_TASK_NOTE');
+    if (!demo) return rpc('gc_submit_task',{p_task:id,p_note:note});
+    return localChange(()=>{
+      const actor=localActor(records()), tasks=localTasks(), t=findTask(tasks,id), stamp=now();
+      if (state(t,stamp)!=='active' || !t.targets.includes(actor.id)) taskError('GC_TASK_CLOSED');
+      if (t.submissions.some(s=>s.user_id===actor.id)) taskError('GC_TASK_DONE');
+      t.submissions.push({user_id:actor.id,submitted_at:stamp,note});
+      saveTasks(tasks);
+    });
+  }
+  async function taskList() {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_tasks');
+    localActor(records(),true);
+    return counts(localTasks(),now());
+  }
+  async function taskProgress(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_task_progress',{p_task:id});
+    const users=records();
+    localActor(users,true);
+    const {targets,submissions,...t}=findTask(localTasks(),id);
+    const byId=new Map(users.map(u=>[u.id,u]));
+    const byUser=new Map(submissions.map(s=>[s.user_id,s]));
+    const people=targets.map(uid=>{
+      const u=byId.get(uid),s=byUser.get(uid);
+      return {id:uid,email:u.email,enabled:u.enabled,submitted_at:s?.submitted_at??null,note:s?.note??null};
+    }).sort((a,b)=>(b.submitted_at||'').localeCompare(a.submitted_at||'')||a.email.localeCompare(b.email));
+    return {...t,status:state(t,now()),people};
+  }
+  async function adminStats() {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_stats');
+    const rows=records();
+    localActor(rows,true);
+    const stamp=now(), tasks=localTasks(), items=counts(tasks,stamp);
+    const users=rows.map(u=>({...visible(u),assigned:0,done:0,pending:0})).reverse();
+    const byId=new Map(users.map(u=>[u.id,u]));
+    for (const t of tasks) {
+      if (t.withdrawn_at) continue;
+      const done=new Set(t.submissions.map(s=>s.user_id));
+      for (const uid of t.targets) {
+        const u=byId.get(uid);
+        if (!u) continue;
+        u.assigned++;
+        if (done.has(uid)) u.done++;
+        else if (t.due_at>stamp) u.pending++;
+      }
+    }
+    // 采用上海自然日，以最近打开时间按账号去重。与 SQL 的今日及前六日口径相同。
+    const day=86400000, zone=8*3600000;
+    const midnight=Math.floor((Date.parse(stamp)+zone)/day)*day-zone;
+    const active=from=>users.filter(u=>u.last_opened && Date.parse(u.last_opened)>=from && u.last_opened<=stamp).length;
+    const result={as_of:stamp,registered:users.length,enabled:users.filter(u=>u.enabled).length,
+      today:active(midnight),week:active(midnight-6*day),opens:0,shared:0,
+      registrations:0,attendance:0,trainings:0,equipment:0,
+      published:items.length,withdrawn:items.filter(t=>t.withdrawn_at).length,tasks:items,users};
+    for (const u of users) {
+      result.opens+=u.opens;
+      if (!u.summary) continue;
+      result.shared++;
+      for (const k of ['registrations','attendance','trainings','equipment']) result[k]+=u.summary[k];
+    }
+    return result;
+  }
+  return Object.freeze({mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
+    publishTask,withdrawTask,myTasks,submitTask,taskList,taskProgress,adminStats});
 })();

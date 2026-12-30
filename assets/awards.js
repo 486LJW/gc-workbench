@@ -1,6 +1,6 @@
 'use strict';
 // 由已通过验证的管理页安装。绘图函数只在该页面的闭包内使用。
-function setupAwards(adminId, verify) {
+function setupAwards(adminId, verify, selectPanel) {
   const $=id=>document.getElementById(id);
   const form=$('award-form'), paperNode=$('paper'), panel=$('awards');
   const templates=Array.from(document.querySelectorAll('[data-template]'));
@@ -383,12 +383,11 @@ function draw(canvas,key,data,cache=false) {
     return false;
   }
   function switchTo(open) {
-    panel.hidden=!open;
-    $('accounts').hidden=open;
-    $('accounts-tab').setAttribute('aria-pressed',String(!open));
-    $('awards-tab').setAttribute('aria-pressed',String(open));
+    selectPanel(open?'awards':'accounts');
   }
-  $('accounts-tab').onclick=()=>{ revision++; switchTo(false); };
+  for (const id of ['accounts','tasks','stats']) {
+    $(id+'-tab').onclick=()=>{ revision++; selectPanel(id); };
+  }
   $('awards-tab').onclick=async()=>{
     if (!await authorize(++revision)) return;
     if (!renderer) {
@@ -465,6 +464,5 @@ function draw(canvas,key,data,cache=false) {
     try { window.print(); }
     finally { document.body.classList.remove('printing'); }
   };
-  if (location.hash==='#awards') $('awards-tab').click();
   return clear;
 }

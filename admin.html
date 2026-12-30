@@ -8,9 +8,11 @@
   <title>管理后台 · 工创工作台</title>
   <link rel="icon" href="assets/mark.svg">
   <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/center.css">
   <script defer src="supabase-config.js"></script>
   <script defer src="assets/account.js"></script>
   <script defer src="assets/awards.js"></script>
+  <script defer src="assets/center.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="admin" class="admin">
@@ -36,6 +38,8 @@
           <p>管理员　<span data-email></span></p>
           <nav class="panels" aria-label="后台功能">
             <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="true">用户管理</button>
+            <button type="button" id="tasks-tab" aria-controls="tasks" aria-pressed="false">任务中心</button>
+            <button type="button" id="stats-tab" aria-controls="stats" aria-pressed="false">数据汇总</button>
             <button type="button" id="awards-tab" aria-controls="awards" aria-pressed="false">奖状生成</button>
           </nav>
         </div>
@@ -61,6 +65,102 @@
             <p id="empty" role="status">正在读取列表…</p>
           </div>
           <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
+        </section>
+        <section id="tasks" aria-labelledby="tasks-tab" hidden>
+          <div class="center-head">
+            <div><h2>任务中心</h2><p class="fine" id="task-count"></p></div>
+            <div class="center-tools">
+              <button type="button" class="text-action" id="task-refresh">刷新</button>
+              <button type="button" class="pill primary" id="create-task"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>发布任务</button>
+            </div>
+          </div>
+          <div class="task-filters">
+            <div class="segments" role="group" aria-label="筛选任务状态">
+              <button type="button" data-status="all" aria-pressed="true">全部</button>
+              <button type="button" data-status="active" aria-pressed="false">进行中</button>
+              <button type="button" data-status="ended" aria-pressed="false">已结束</button>
+              <button type="button" data-status="withdrawn" aria-pressed="false">已撤回</button>
+            </div>
+            <input type="search" id="task-query" placeholder="搜索任务标题" aria-label="搜索任务标题" autocomplete="off">
+          </div>
+          <p class="notice" role="status" id="task-notice" hidden></p>
+          <div class="surface">
+            <div id="task-list"></div>
+            <div class="pager" id="task-pages"></div>
+          </div>
+          <p class="fine panel-foot">名单按发布时的启用成员确定。截止时间按本机时区显示，到期后自动结束。</p>
+        </section>
+        <section id="stats" aria-labelledby="stats-tab" hidden>
+          <div class="center-head">
+            <div><h2>数据汇总</h2><p class="fine" id="stats-stamp" title="更新时间按本机时区显示"></p></div>
+            <button type="button" class="pill secondary" id="stats-refresh">刷新数据</button>
+          </div>
+          <p class="notice" role="status" id="stats-notice" hidden></p>
+          <div id="stats-content" hidden>
+            <dl class="surface overview">
+              <div><dt>注册用户</dt><dd id="metric-registered"></dd></div>
+              <div><dt>启用账号</dt><dd id="metric-enabled"></dd></div>
+              <div><dt>今日活跃</dt><dd id="metric-today"></dd></div>
+              <div><dt>近 7 日活跃</dt><dd id="metric-week"></dd></div>
+              <div><dt>累计打开次数</dt><dd id="metric-opens"></dd></div>
+            </dl>
+            <p class="fine panel-foot">含管理员和停用账号。活跃按成功打开工作台的账号去重，按北京时间计算今天及前 6 天。</p>
+            <div class="summary-pair">
+              <section class="surface">
+                <h3>工作簿概要合计</h3>
+                <dl class="overview">
+                  <div><dt>报名人次</dt><dd id="metric-registrations"></dd></div>
+                  <div><dt>到场人次</dt><dd id="metric-attendance"></dd></div>
+                  <div><dt>培训场次</dt><dd id="metric-trainings"></dd></div>
+                  <div><dt>在册设备</dt><dd id="metric-equipment"></dd></div>
+                </dl>
+                <p class="fine" id="shared-count"></p>
+              </section>
+              <section class="surface">
+                <h3>任务统计</h3>
+                <dl class="overview">
+                  <div><dt>累计发布</dt><dd id="metric-published"></dd></div>
+                  <div><dt>进行中</dt><dd id="metric-active"></dd></div>
+                  <div><dt>已结束</dt><dd id="metric-ended"></dd></div>
+                  <div><dt>已撤回</dt><dd id="metric-withdrawn"></dd></div>
+                </dl>
+                <p class="fine">累计发布包含已撤回任务。<a id="jump-rates" href="#rates">查看各任务完成率 ↓</a></p>
+              </section>
+            </div>
+            <section class="report-block" aria-labelledby="people-heading">
+              <div class="center-head">
+                <h3 id="people-heading">用户明细 <span id="people-count"></span></h3>
+                <div class="center-tools">
+                  <input type="search" id="people-query" aria-label="搜索用户邮箱" placeholder="搜索用户邮箱" autocomplete="off">
+                  <select id="people-filter" aria-label="筛选用户明细">
+                    <option value="all">全部用户</option><option value="enabled">已启用</option><option value="disabled">已停用</option>
+                    <option value="pending">有待办任务</option><option value="shared">已交概要</option>
+                    <option value="unshared">未交概要</option><option value="never">从未打开</option>
+                  </select>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <caption class="sr">各账号最近打开时间、最新概要和未撤回任务完成情况</caption>
+                  <thead><tr><th>邮箱 / 身份</th><th>最近打开</th><th>打开次数</th><th>报名</th><th>到场</th><th>培训</th><th>设备</th><th>完成 / 分配</th></tr></thead>
+                  <tbody id="people-list"></tbody>
+                </table>
+                <p class="center-empty" id="people-empty" hidden>没有符合条件的用户。</p>
+                <div class="pager" id="people-pages"></div>
+              </div>
+              <p class="fine panel-foot">「—」表示未提交概要或未分配任务。分配数包含已结束任务，排除已撤回任务。筛选仅影响明细。</p>
+            </section>
+            <section class="report-block" id="rates" aria-labelledby="rates-heading">
+              <div class="center-head"><h3 id="rates-heading" tabindex="-1">各任务完成率</h3>
+                <input type="search" id="rates-query" aria-label="按标题查完成率" placeholder="搜索任务标题" autocomplete="off">
+              </div>
+              <div class="surface">
+                <div id="rates-list"></div>
+                <div class="pager" id="rates-pages"></div>
+              </div>
+              <p class="fine panel-foot">完成率按已提交人数占任务名单人数计算。已撤回任务保留当时的提交记录。</p>
+            </section>
+          </div>
         </section>
         <section id="awards" aria-labelledby="awards-tab" hidden>
           <div class="award-layout">
@@ -106,6 +206,64 @@
         </section>
       </div>
     </main>
+    <dialog class="center-dialog" id="publish-box" aria-labelledby="publish-heading">
+      <div class="center-head">
+        <h2 id="publish-heading">发布任务</h2>
+        <button type="button" class="dismiss" data-close="publish-box" aria-label="关闭发布窗口">×</button>
+      </div>
+      <form id="publish-form" autocomplete="off">
+        <label>任务标题<input id="task-title" required maxlength="80" placeholder="填写要完成的事项"></label>
+        <label>任务说明<textarea id="task-description" rows="4" required maxlength="2000" placeholder="写清完成要求和提交方式"></textarea></label>
+        <div class="publish-fields">
+          <label>截止时间<span class="field-hint">（本机时间）</span><input id="task-deadline" type="datetime-local" required></label>
+          <label>面向对象<select id="task-scope"><option value="all">全部成员</option><option value="selected">指定成员</option></select></label>
+        </div>
+        <div id="target-picker" hidden>
+          <input type="search" id="target-query" aria-label="搜索可选成员" placeholder="按成员邮箱查找">
+          <div id="target-list" role="group" aria-label="指定成员"></div>
+        </div>
+        <p class="fine" id="audience-count" role="status"></p>
+        <p class="notice bad" id="publish-error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" class="pill secondary" data-close="publish-box">取消</button>
+          <button type="submit" class="pill primary" id="publish-confirm" disabled>确认发布</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="withdraw-box" aria-labelledby="withdraw-heading">
+      <h2 id="withdraw-heading">撤回任务？</h2>
+      <p id="withdraw-title"></p>
+      <p>撤回后，成员将看不到这项任务，也不能继续提交。后台会保留名单和已交说明。此操作无法撤销。</p>
+      <p class="notice bad" id="withdraw-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="pill secondary" data-close="withdraw-box" autofocus>取消</button>
+        <button type="button" class="pill destructive" id="withdraw-confirm">确认撤回</button>
+      </div>
+    </dialog>
+    <dialog class="center-dialog" id="progress-box" aria-labelledby="progress-heading">
+      <div class="center-head">
+        <h2 id="progress-heading">完成情况</h2>
+        <div class="center-tools">
+          <button type="button" class="text-action" id="progress-refresh">刷新</button>
+          <button type="button" class="dismiss" data-close="progress-box" aria-label="关闭完成情况">×</button>
+        </div>
+      </div>
+      <p class="notice" id="progress-notice" role="status" hidden></p>
+      <div id="progress-content" hidden>
+        <h3 id="progress-title"></h3>
+        <p class="fine" id="progress-meta"></p>
+        <p class="prose" id="progress-description"></p>
+        <div id="progress-meter"></div>
+        <div class="center-tools">
+          <input type="search" id="progress-query" aria-label="搜索名单邮箱" placeholder="搜索名单邮箱" autocomplete="off">
+          <select id="progress-filter" aria-label="筛选提交状态">
+            <option value="all">全部成员</option><option value="done">已提交</option><option value="waiting">未提交</option>
+          </select>
+        </div>
+        <div id="progress-list"></div>
+        <div class="pager" id="progress-pages"></div>
+      </div>
+    </dialog>
     <dialog id="detail" aria-labelledby="detail-heading">
       <h2 id="detail-heading">数据概要</h2>
       <p id="detail-email"></p>
