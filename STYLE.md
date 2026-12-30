@@ -44,6 +44,8 @@
 
 **保存和降级**。主文档的 `localStorage` 仅用 `gc.workbench.motion.v1` 保存动效偏好，自动写入，无须另存工作簿。重开时校验背景名和布尔值。无法保存时提示设置仅本次有效。在同一浏览器、配置和文件路径下使用，隐私浏览及浏览器对本地文件的限制可能影响持久性。系统减少动态效果或强制颜色优先于用户开关，恢复系统设置后沿用原选择。降低透明度时去掉边缘环境光，顶栏和统计面板使用实底。
 
+**工作簿恢复**。顶栏时钟箭头在窄屏只显示图标，存储受限时给出提示。用户选择开启后，业务数据仅在本标签页的 `sessionStorage` 暂存一份，独立于动效偏好。工作簿仍需另存。
+
 **渲染边界**。工作台只调度一条动效循环。背景至少间隔 32 毫秒才绘制一帧，后台停绘，指针层按输入更新。装饰画布不接收指针、不参与读屏或打印，不占用原业务画布。滚动、拖放、编辑、图表取数、打印和文件导出仍由工具处理。
 
 ## 筛选范围
@@ -63,10 +65,11 @@
 | `src/home.html`、`src/theme.css`、`src/tokens.css` | 顶栏入口、首页和基础视觉变量 |
 | `src/fx/settings.html`、`src/fx/settings.css` | 开关、预设、场景缩略图、移动端布局 |
 | `src/fx/live.js`、`src/fx/paint.js`、`src/fx/layers.css` | 设置读写、页面载入与清理、交互反馈、背景、标题和转场 |
-| `src/tool.css`、`src/skins.css`、`src/build.py` | 共用样式、逐工具样式和内联构建。工具静态文档只追加屏幕 CSS |
+| `src/tool.css`、`src/skins.css`、`src/build.py` | 共用样式、逐工具样式和内联构建。逐页对照只读副本中的屏幕 CSS |
+| `src/actions.css` | 顶栏恢复入口、对话框预览和确认项，沿用原主题变量、窄屏布局和焦点规则 |
 | `src/fx/forma.json`、原画布源码和 PNG | 保留素材与原始 ID 对照。发行入口不打包耳机图片和演示面板 |
 | `check_fx.py`、`tests/fx.cjs` | 核对最终文件、逐页工作状态取帧、交互、停绘和跨进程恢复 |
 
-使用时只需 [index.html](./index.html)。复测保留同级原工作台和原预览包。命令和逐页结果见 [REPORT.md](./REPORT.md)。动效检查使用支持实验性 Web Storage 的 Node.js 及本地 `@napi-rs/canvas`。测试存储位于任务目录的 `.work`，每次检查使用独立数据库，未读写浏览器配置。设置进程变量 `GC_FX_PROOF=1` 后执行动效检查可更新[背景对照图](./.work/fx-inuse.png)。
+使用时只需 [index.html](./index.html)。复测保留任务内的只读副本 `_inputs/gc_landing_style_1227/`。验收结果见 [REPORT.md](./REPORT.md)，命令与操作说明见 [OPTIMIZATIONS.md](./OPTIMIZATIONS.md)。动效检查使用支持实验性 Web Storage 的 Node.js 及本地 `@napi-rs/canvas`。测试存储位于任务目录的 `.work`，每次检查使用独立数据库，未读写浏览器配置。动效检查默认只报告帧差。设置进程变量 `GC_FX_PROOF=1` 后可额外生成 `.work/fx-inuse.png`。
 
 按 sRGB 相对亮度计算，两种主题各测 29 组纯色文字与底色，最低值为浅色 4.66∶1、深色 5.18∶1。焦点环最低值为 4.89∶1、7.37∶1。这些数值仅覆盖受测的静态配色组合。标题与转场核对 DOM 绑定和 CSS，背景与指针验证原生 Canvas 像素。未实测浏览器合成、读屏和实体打印。

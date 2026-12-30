@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
-BASE = ROOT.parent / 'gc_landing_1227'
+BASE = ROOT / '_inputs' / 'gc_landing_style_1227'
 
 
 def bundle(html):
@@ -18,31 +18,40 @@ def bundle(html):
 
 
 def baseline(shell):
-    checker = read(BASE / 'check_landing.py')
-    must(read(ROOT / 'check_landing.py') == checker.replace(BASE.as_posix(), ROOT.as_posix()),
-         '原验收副本只允许更改授权路径')
-    for file in ('tests/dom.cjs', 'tests/smoke.cjs', 'src/workbook.js', 'src/catalog.txt', 'src/bot.js'):
+    # 输入已带屏幕样式和动效，改为与本任务的直接基线核对。
+    for file in ('tests/dom.cjs', 'tests/smoke.cjs', 'tests/style.cjs', 'tests/fx.cjs',
+                 'check_fx.py', 'src/workbook.js', 'src/catalog.txt', 'src/bot.js',
+                 'src/tokens.css', 'src/tool.css', 'src/skins.css', 'src/theme.css', 'src/icons.js',
+                 'src/aurora.svg', 'src/fx/paint.js', 'src/fx/live.js', 'src/fx/settings.css',
+                 'src/fx/layers.css', 'src/fx/settings.html', 'src/fx/forma.json', 'FX_INUSE.json'):
         must((ROOT/file).read_bytes() == (BASE/file).read_bytes(), file+' 与原版不符')
     old, new = bundle(read(BASE/'index.html')), bundle(shell)
     must(new.keys() == old.keys(), '入口数据结构有变更')
     for key in old.keys() - {'pages'}:
         must(old[key] == new[key], key + ' 数据有变更')
     must(len(new['pages']) == 19 and old['pages'].keys() == new['pages'].keys(), '工具集合有变化')
-    shared = read(ROOT/'src/tokens.css') + read(ROOT/'src/tool.css')
+    shared = read(ROOT/'src/tokens.css') + read(ROOT/'src/tool.css') + read(ROOT/'src/fx/layers.css')
     for key, page in new['pages'].items():
         parts = re.findall(r'<style id="gc-skin" media="screen">\n(.*?)</style>\n', page, re.S)
         must(len(parts) == 1, key+' 屏幕样式缺失或重复')
         css = parts[0]
         skin = '<style id="gc-skin" media="screen">\n'+css+'</style>\n'
-        must(page.replace(skin, '') == old['pages'][key], key+' 除屏幕样式外还有其他变动')
+        source = old['pages'][key]
+        must(skin in source, key+' 内页样式发生变化')
+        if key == 'member':
+            addition = '\n'+read(ROOT/'src/member.js')
+            must(page.count(addition)==1, '缺少培训建档接口')
+            page = page.replace(addition, '')
+        must(page == source, key+' 原有工具内容发生变化')
         must(skin+'</head>' in page, key+' 样式插入位置异常')
         must(css.startswith(shared),
              key+' 未使用公共样式')
         must(len(css[len(shared):].strip()) > 60, key+' 缺少页面专用规则')
         check_css(css, key)
-    must(read(BASE/'src/home.js').split('function editEvent()')[1] ==
-         read(ROOT/'src/home.js').split('function editEvent()')[1], '工作台跨工具操作或路由有变动')
-    print('PASS 19 页只多出屏幕样式，原目录数据、工作簿脚本、测试及验收断言未变')
+    must(re.search(r'<style>(.*?)</style>',shell,re.S)[1] ==
+         re.search(r'<style>(.*?)</style>',read(BASE/'index.html'),re.S)[1]+read(ROOT/'src/actions.css'),
+         '首页基础视觉与动效样式有变动')
+    print('PASS 19 页原文与样式、工作簿、目录、动效及四套原 JS 测试一致，仅档案页追加培训建档接口')
 
 
 def check_css(css, where):

@@ -6,12 +6,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / '.work'
-if os.name == 'nt' and ROOT != Path('D:/team/work/gc_landing_style_1227'):
+if os.name == 'nt' and ROOT != Path('D:/team/work/gc_landing_opt_1230'):
     raise SystemExit('请在已授权的 D 盘任务目录运行')
-if WORK.resolve().parent != ROOT:
+if WORK.resolve() != WORK:
     raise SystemExit('临时目录越界')
+WORK.mkdir(exist_ok=True)
 for variable in ('TEMP','TMP','TMPDIR','PYTHONPYCACHEPREFIX','XDG_CACHE_HOME','XDG_CONFIG_HOME',
-                 'APPDATA','LOCALAPPDATA','HOME','USERPROFILE','NPM_CONFIG_CACHE'):
+                 'APPDATA','LOCALAPPDATA','HOME','USERPROFILE','NPM_CONFIG_CACHE',
+                 'SQLITE_TMPDIR','XDG_DATA_HOME','XDG_STATE_HOME'):
     os.environ[variable] = str(WORK)
 os.environ['PYTHONDONTWRITEBYTECODE']='1'
 os.environ['NODE_DISABLE_COMPILE_CACHE']='1'
@@ -26,7 +28,7 @@ from html.parser import HTMLParser
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8',errors='replace',line_buffering=True)
-PACK=ROOT.parent/'_gc_pack_preview'/'工创实操工具包'
+PACK=ROOT/'_inputs'/'gc_landing_style_1227'/'tools'
 
 
 def must(condition, reason):
@@ -56,7 +58,7 @@ def inspect_html(s):
 def verify():
     doc=json.loads(read(ROOT/'LANDING_MANIFEST.json'))
     records=doc['tools']
-    expected={p.resolve() for p in PACK.glob('*/index.html')}
+    expected={p.resolve() for p in PACK.glob('*.html')}
     must(len(records)==len(expected)==19,'清单及预览包都应有 19 项')
     shell=read(ROOT/'index.html')
     inspect_html(shell)
@@ -73,6 +75,7 @@ def verify():
         for p in (source,entry):
             must(p.is_absolute() and p.is_file(),f'路径应为存在的绝对路径 {p}')
         k=card['id']
+        must(source.resolve()==PACK/(k+'.html'),f'{k} 来源不是对应的只读工具副本')
         must(entry.resolve()==ROOT/'tools'/(k+'.html'),f'{k} 入口不在任务工具目录')
         must(record['name']==card['name'] and record['how']==card['how'],f'{k} 清单与页面不符')
         must(record['access'].startswith((ROOT/'index.html').as_posix()+'#'+k+' '),f'{k} 缺少入口路由')
