@@ -11,6 +11,7 @@
   const route = /^[a-z]{1,24}$/.test(tool) ? tool : '';
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
+  let clearAwards;
   const metrics = ['registrations','attendance','trainings','equipment'];
   function address(file,note='') {
     const query = new URLSearchParams();
@@ -33,7 +34,7 @@
     expired:'验证链接已失效，请检查邮箱或联系管理员。',
     required:'请先登录，或注册一个账号后继续。',
     disabled:'账号已停用，请联系管理员。',
-    denied:'只有管理员可以访问管理后台。',
+    denied:'此功能仅向管理员开放。',
     out:'已退出登录。',
     localout:'已清除此标签页的会话，未能确认服务端退出。'
   };
@@ -49,7 +50,8 @@
   function displaySummary(summary) {
     for (const key of metrics) $(key).textContent=summary ? String(summary[key]) : '—';
   }
-  all('[data-demo]').forEach(el=>el.hidden=!demo);
+  document.body.classList.toggle('demo',demo);
+  all('[data-demo]').forEach(el=>el.hidden=!demo || el.id==='demo-admin');
   all('[data-mode]').forEach(el=>{
     el.hidden=auth.mode==='live';
     el.textContent=demo?'本地演示 · 未接后端':'后端配置无效';
@@ -57,6 +59,7 @@
   all('[data-exit]').forEach(el=>el.onclick=async()=>{
     if (page==='workspace' && !window.confirm('退出会关闭当前工作簿并清除本页暂存。请先另存工作簿。确定退出？')) return;
     el.disabled=true;
+    clearAwards?.();
     if ($('mount')) $('mount').replaceChildren();
     if ($('protected')) $('protected').hidden=true;
     try { await auth.logout(); go('login.html?note=out'); }
@@ -65,11 +68,14 @@
   function home() {
     alertNote(params.get('note'));
     const update = async()=>{
-      try { paintIdentity(await auth.me()); }
-      catch (e) { paintIdentity(null); say(auth.message(e),true); }
+      let actor;
+      try { actor=await auth.me(); }
+      catch (e) { say(auth.message(e),true); }
+      paintIdentity(actor);
+      $('teaching-count').textContent=actor?.role==='admin'?'4':'3';
+      filter();
     };
-    update();
-    auth.observe(update);
+
     const nav=$('directory'), toggle=document.querySelector('.menu');
     function expand(isOpen) {
       toggle.setAttribute('aria-expanded',String(isOpen));
@@ -79,20 +85,58 @@
     nav.onclick=()=>expand(false);
     document.addEventListener('keydown',e=>{if(e.key==='Escape') expand(false);});
     document.addEventListener('click',e=>{if(!nav.contains(e.target)&&!toggle.contains(e.target)) expand(false);});
-    const chosen=()=>{
+    let activeSection;
+    const chosen=(id=location.hash||'#top')=>{
+      if (id===activeSection) return;
+      activeSection=id;
       for (const a of nav.querySelectorAll('a')) {
-        if (a.getAttribute('href')===(location.hash||'#top')) a.setAttribute('aria-current','location');
+        if (a.getAttribute('href')===id) a.setAttribute('aria-current','location');
         else a.removeAttribute('aria-current');
       }
     };
-    addEventListener('hashchange',chosen);
+    addEventListener('hashchange',()=>chosen());
+    let pending=false;
+    function trackSection(){
+      if (pending) return;
+      pending=true;
+      requestAnimationFrame(()=>{
+        const line=innerHeight*.36;
+        const bottom=innerHeight+window.scrollY>=document.documentElement.scrollHeight-2;
+        chosen(bottom || $('guide').getBoundingClientRect().top<=line ? '#guide' :
+          $('tools').getBoundingClientRect().top<=line ? '#tools' : '#top');
+        pending=false;
+      });
+    }
+    addEventListener('scroll',trackSection,{passive:true});
     chosen();
     const choices=all('.choices')[0].querySelectorAll('button');
-    for (const b of choices) b.onclick=()=>{
+    const finder=$('finder'), catalog=$('tools');
+    let selected=choices[0];
+    function filter(){
+      const q=finder.value.trim().toLowerCase();
+      catalog.classList.toggle('searching',!!q);
+      let hits=0;
       for (const option of choices) {
-        option.setAttribute('aria-pressed',String(option===b));
-        $(option.getAttribute('aria-controls')).hidden=option!==b;
+        const group=$(option.getAttribute('aria-controls'));
+        const label=option.textContent.replace(/\d+$/,'');
+        const before=hits;
+        for (const a of group.querySelectorAll('a')) {
+          const allowed=!a.closest('[data-admin]')?.hidden;
+          const match=allowed && (label+a.textContent).toLowerCase().includes(q);
+          a.hidden=!match;
+          if (match) hits++;
+        }
+        option.setAttribute('aria-pressed',String(!q && option===selected));
+        group.hidden=q ? hits===before : option!==selected;
       }
+      $('match-note').hidden=!q;
+      $('match-note').textContent=hits?'找到 '+hits+' 个工具':'没有找到相关工具，请换个关键词。';
+    }
+    finder.oninput=filter;
+    for (const b of choices) b.onclick=()=>{
+      selected=b;
+      finder.value='';
+      filter();
     };
     for (const list of all('.tool-list')) {
       for (const a of list.querySelectorAll('a')) {
@@ -100,12 +144,20 @@
         a.insertAdjacentHTML('afterbegin',appIcon(id));
       }
     }
-    // 预览始终是无脚本、不可交互的基线 DOM。窄屏直接使用原版手机布局。
+    update();
+    auth.observe(update);
+    const themes=all('[data-theme-option]');
+    for (const button of themes) button.onclick=()=>{
+      for (const other of themes) other.setAttribute('aria-pressed',String(other===button));
+      document.querySelector('.showcase').dataset.theme=button.dataset.themeOption;
+      requestAnimationFrame(fit);
+    };
+    // 让浏览器缩放工作台自身渲染出的只读 DOM。
     const frame=$('preview'), screen=frame.parentElement;
     function fit() {
       const width=screen.clientWidth;
       if (!width) return;
-      const virtual=width<610 ? 414 : 1240;
+      const virtual=width<430 ? 414 : 1240;
       frame.style.width=virtual+'px';
       frame.style.transform='scale('+width/virtual+')';
       const main=frame.contentDocument?.getElementById('home');
@@ -121,7 +173,7 @@
   function accountForm() {
     const reg=page==='register';
     const next = actor => {
-      if (toAdmin && actor.role!=='admin') return go('index.html?note=denied');
+      if ((toAdmin || route==='cert') && actor.role!=='admin') return go('index.html?note=denied');
       go(toAdmin ? 'admin.html' : workspace+(route?'#'+route:''));
     };
     $('switch').href=address(reg?'login.html':'register.html');
@@ -134,7 +186,7 @@
     if (auth.mode==='error') return say('请管理员检查 supabase-config.js 的项目地址和公开密钥。',true);
     if (location.protocol==='file:') {
       if ($('demo-admin')) $('demo-admin').hidden=true;
-      return say('直接打开文件无法加载完整工作台。请使用已发布的网址，或按 DEPLOY.md 说明从本机 localhost 打开 docs 目录。',true);
+      return say('请从已发布的站点或本机 localhost 打开此页。直接打开文件无法登录和读取工作台。',true);
     }
     const submit=$('submit'), password=$('password'), reveal=$('reveal');
     submit.disabled=false;
@@ -144,6 +196,9 @@
       reveal.textContent=show?'隐藏':'显示';
       reveal.setAttribute('aria-pressed',String(show));
     };
+    if (demo && !reg) auth.me().then(row=>{
+      $('demo-admin').hidden=!!row;
+    }).catch(()=>{});
     if (demo && !reg) $('demo-admin').onclick=()=>{
       try { auth.demoAdmin(); go('admin.html'); } catch(e) {say(auth.message(e),true);}
     };
@@ -170,14 +225,15 @@
     };
   }
   function protectedPage() {
-    let started=false, checking=false, initialId;
+    let started=false, checking=false, initialId, initialRole, queued=false;
     const lock=()=>{
+      clearAwards?.();
       for (const dialog of all('dialog')) if (dialog.open) dialog.close();
       $('protected').hidden=true;
       $('checkpoint').hidden=false;
     };
     const verify=async()=>{
-      if (checking) return;
+      if (checking) {queued=true;return;}
       checking=true;
       try {
         const actor=await auth.me();
@@ -185,7 +241,8 @@
           lock();
           return go(address('login.html','required'));
         }
-        if (page==='admin' && actor.role!=='admin') {
+        if (!actor.enabled || ((page==='admin' || route==='cert') && actor.role!=='admin')
+            || (initialRole==='admin' && actor.role!=='admin')) {
           lock();
           return go('index.html?note=denied');
         }
@@ -194,8 +251,11 @@
         $('protected').hidden=false;
         if (!started) {
           initialId=actor.id;
-          if (page==='admin') await manager(verify);
-          else await mountDesk(verify);
+          initialRole=actor.role;
+          if (page==='admin') {
+            clearAwards=setupAwards(initialId,verify);
+            await manager(verify);
+          } else await mountDesk(verify,actor.role==='admin');
           started=true;
         } else if (page==='admin') await $('refresh').onclick();
       } catch(e) {
@@ -203,7 +263,10 @@
         if (['login','disabled'].includes(e.code)) return go(address('login.html',e.code==='disabled'?'disabled':'required'));
         $('check-text').textContent=auth.message(e);
         $('retry').hidden=$('relogin').hidden=false;
-      } finally { checking=false; }
+      } finally {
+        checking=false;
+        if (queued) { queued=false; verify(); }
+      }
     };
     $('retry').onclick=verify;
     $('relogin').href=address('login.html');
@@ -211,13 +274,26 @@
     auth.observe(verify);
     return verify();
   }
-  async function mountDesk(verify) {
+  // 发布文件保持原样。成员视图在 iframe 启动前去掉证书目录项和对应的子页，
+  // 搜索、工具切换、成长档案的关联入口和内部 hash 导航共用这份目录。
+  function memberView(payload) {
+    const block=/<script type="application\/json" id="bundle">([\s\S]*?)<\/script>/;
+    const match=payload.match(block);
+    if (!match) throw Error('工具目录无法读取');
+    const data=JSON.parse(match[1]);
+    data.catalog=data.catalog.filter(item=>item.id!=='cert');
+    delete data.pages.cert;
+    if (data.catalog.length!==18 || Object.keys(data.pages).length!==18) throw Error('工具目录有误');
+    const safe=JSON.stringify(data).replaceAll('<','\\u003c');
+    return payload.replace(block,()=>'<script type="application/json" id="bundle">'+safe+'</script>');
+  }
+  async function mountDesk(verify,isAdmin) {
     const mount=$('mount');
     const frame=document.createElement('iframe');
     frame.id='desk';
-    frame.title='工创工作台 · 19 个工具';
+    frame.title='工创工作台';
     const source=mount.dataset.source;
-    // 文件内的业务逻辑与资源原样交给浏览器。只在完成身份检查后读取。
+    // 只在身份检查完成后读取原件，并按当前角色选择 iframe 内容。
     const response=await fetch(source,{credentials:'same-origin',cache:'no-cache'});
     if (!response.ok) throw Error('工作台文件无法读取');
     const payload=await response.text();
@@ -242,7 +318,7 @@
         say('未能记录打开次数。工作簿请另存到本机。',true);
       }
     },{once:true});
-    frame.srcdoc=payload;
+    frame.srcdoc=isAdmin ? payload : memberView(payload);
     mount.replaceChildren(frame);
     let draft;
     $('share').onclick=()=>{
@@ -349,6 +425,7 @@
       catch(e) {
         rows=[];draw();
         if (['forbidden','disabled','login'].includes(e.code)) {
+          clearAwards?.();
           $('protected').hidden=true;
           if (e.code==='forbidden') go('index.html?note=denied');
           else go(address('login.html',e.code==='disabled'?'disabled':'required'));

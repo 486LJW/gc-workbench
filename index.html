@@ -13,52 +13,70 @@
   <script defer src="assets/icons.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
-<body data-page="home" id="top">
+<body class="home" data-page="home" id="top">
   <a class="skip" href="#main">跳到主要内容</a>
-  <header class="mast">
+  <header class="mast dark">
     <div class="wrap bar">
       <a class="logo" href="index.html"><img src="assets/mark.svg" width="32" height="32" alt="">工创中心</a>
       <nav id="directory" class="directory" aria-label="网站导航">
         <a href="#top" aria-current="location">产品概览</a><a href="#tools">工具目录</a><a href="#guide">使用指南</a>
       </nav>
       <div class="ident">
-        <span class="mode" data-mode>正在检查配置</span>
-        <a href="login.html" data-guest>登录</a><a class="pill small" data-guest href="register.html">注册</a>
+        <span class="mode" data-mode hidden>正在检查配置</span>
+        <a href="login.html" data-guest>登录</a><a class="pill small" data-guest href="register.html">注册账号</a>
         <a href="admin.html" data-admin hidden>管理后台</a><button type="button" data-exit hidden>退出</button>
         <button class="menu" type="button" aria-expanded="false" aria-controls="directory" aria-label="网站导航"><span></span><span></span></button>
       </div>
     </div>
   </header>
   <main id="main">
-    <section class="hero" aria-labelledby="product">
+    <section class="hero dark" aria-labelledby="product">
       <div class="hero-copy">
         <h1 id="product">工创工作台</h1>
-        <p>从活动报名到设备借还，<wbr>19 个工具共用一本工作簿。</p>
+        <p><span>从活动报名到物资借还，</span><span>19 个工具共用一本工作簿。</span></p>
         <div class="actions">
           <a class="pill primary" href="app.html">进入工作台<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
-          <a class="more" href="#tools">浏览全部工具<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
+          <a class="more" href="#tools">浏览工具<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
         </div>
         <p class="notice" id="notice" role="status" hidden></p>
       </div>
-      <figure class="showcase">
+      <figure class="showcase" data-theme="dark">
+        <div class="lights" aria-hidden="true"></div>
         <div class="device">
           <div class="screen">
             <iframe id="preview" title="工作台首页静态预览，概览数字均为示例" src="assets/preview.html" sandbox="allow-same-origin" tabindex="-1"></iframe>
           </div>
         </div>
-        <figcaption>工作台界面预览<span aria-hidden="true"> · </span>示例数据</figcaption>
+        <div class="stand" aria-hidden="true"></div>
+        <figcaption>
+          <span>工作台预览 · 示例数据</span>
+          <span class="themes" role="group" aria-label="切换预览外观">
+            <button type="button" data-theme-option="light" aria-pressed="false" aria-controls="preview" aria-label="浅色预览" title="浅色预览"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+            <button type="button" data-theme-option="dark" aria-pressed="true" aria-controls="preview" aria-label="深色预览" title="深色预览"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14.3A9 9 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z"/></svg></button>
+          </span>
+        </figcaption>
       </figure>
     </section>
     <section class="wrap catalog" id="tools" aria-labelledby="tool-heading">
-      <h2 id="tool-heading">工具目录</h2>
+      <div class="catalog-top">
+        <div>
+          <h2 id="tool-heading">工具目录</h2>
+          <p class="catalog-note">共 19 个工具，按账号权限显示。</p>
+        </div>
+        <label class="finder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+          <input id="finder" type="search" aria-label="搜索工具名称或用途" placeholder="搜索工具或用途" autocomplete="off" maxlength="60">
+        </label>
+      </div>
       <div class="choices" role="group" aria-label="按用途选择工具">
         <button type="button" aria-pressed="true" aria-controls="events">活动现场<sup>6</sup></button>
-        <button type="button" aria-pressed="false" aria-controls="teaching">教学成长<sup>4</sup></button>
+        <button type="button" aria-pressed="false" aria-controls="teaching">教学成长<sup id="teaching-count">3</sup></button>
         <button type="button" aria-pressed="false" aria-controls="supplies">物资设备<sup>5</sup></button>
         <button type="button" aria-pressed="false" aria-controls="support">经费与答疑<sup>4</sup></button>
       </div>
+      <p class="match-note" id="match-note" role="status" hidden></p>
       <article id="events" class="collection">
-        <div><h3>从报名到签到，<br>用同一份名单。</h3>
+        <div class="story"><h3>报名和签到，<br>共用一份名单。</h3>
           <p>先定名额，按代号报名。把正式席位送到签到表，点完名再回写，数据看板就能看见到场情况。</p></div>
         <div class="tool-list">
           <a href="app.html#calendar"><b>活动报名与签到</b><span>设置名额，按报名顺序处理候补。</span></a>
@@ -70,17 +88,17 @@
         </div>
       </article>
       <article id="teaching" class="collection" hidden>
-        <div><h3>每次带练，<br>都能接着记。</h3>
+        <div class="story"><h3>从一次带练，<br>到一份成长档案。</h3>
           <p>将签到表里的到场代号带入培训记录。选好场次就能为新学员建档，已有的进度照样保留。</p></div>
         <div class="tool-list">
           <a href="app.html#schedule"><b>带练排班</b><span>登记分组和避让时段，生成周排班。</span></a>
           <a href="app.html#training"><b>培训与带练记录</b><span>按场次记录主题、讲师与参加代号。</span></a>
           <a href="app.html#member"><b>学员成长档案</b><span>勾选课包进度，记录作品与里程碑。</span></a>
-          <a href="app.html#cert"><b>表彰证书生成器</b><span>导入获批名单，逐份预览并导出。</span></a>
+          <div data-admin hidden><a href="app.html#cert"><b>表彰证书生成器</b><span>导入获批名单，逐份预览并导出。</span></a></div>
         </div>
       </article>
       <article id="supplies" class="collection" hidden>
-        <div><h3>借出几件，<br>还差几件。</h3>
+        <div class="story"><h3>借出多少，<br>还差多少？</h3>
           <p>有独立编号的器材按件登记，成批物料按数量记账。点开未还汇总，两本账可以一起查。</p></div>
         <div class="tool-list">
           <a href="app.html#inventory"><b>物资借用登记</b><span>按编号逐件借出与归还。</span></a>
@@ -91,7 +109,7 @@
         </div>
       </article>
       <article id="support" class="collection" hidden>
-        <div><h3>先算预算，<br>再对实支。</h3>
+        <div class="story"><h3>先做预算，<br>再核对每笔开支。</h3>
           <p>用询价结果替换示例单价，再把估算转成预算草稿。活动里常被问到的问题，核实答案后可以补进问题库。</p></div>
         <div class="tool-list">
           <a href="app.html#estimate"><b>活动经费估算器</b><span>按人数、数量和单价试算经费。</span></a>
@@ -108,14 +126,14 @@
           <details open><summary>第一次使用，从哪一步开始？</summary><p>用邮箱注册并登录，点「进入工作台」。可以直接登记活动，也可以从工具目录选一项开始。每项工具右上方都有「用法」。</p></details>
           <details><summary>下次如何接着上次的记录？</summary><p>先提交正在编辑的内容。离开前点「另存工作簿」，确认 JSON 文件已保存。下次点「打开工作簿」选回文件。「恢复」只在当前标签页暂存，不能代替另存。</p></details>
           <details><summary>管理员能看到什么？</summary><p>管理员能看到注册邮箱、账号状态、工作台打开次数和最近打开时间。选择「提交概要」并确认后，才会发送报名、签到、培训和设备的合计数。工作簿和名单由你自己保管。</p></details>
-          <details><summary>在公用电脑上怎样交接？</summary><p>只用代号登记。把明文工作簿另存到授权位置，关闭刷新保护并清除暂存，再退出账号。换人前请关闭这个标签页。</p></details>
+          <details><summary>用公用电脑时，怎样交接？</summary><p>只用代号登记。把明文工作簿另存到授权位置，关闭刷新保护并清除暂存，再退出账号。换人前请关闭这个标签页。</p></details>
           <a class="more" href="app.html">进入工作台 <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </section>
   </main>
   <footer class="wrap foot"><a class="logo" href="#top"><img src="assets/mark.svg" width="23" height="23" alt="">工创中心</a>
-    <a href="admin.html">管理后台</a><a href="#top">回到顶部 ↑</a>
+    <a href="admin.html" data-admin hidden>管理后台</a><a href="#top">回到顶部 ↑</a>
   </footer>
   <noscript>请启用 JavaScript 以登录和使用工作台。</noscript>
 </body>

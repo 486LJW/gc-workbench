@@ -198,6 +198,7 @@ window.Account = (() => {
   }
   function demoAdmin() {
     if (!demo) fail('演示入口未启用。','forbidden');
+    if (readSession()) fail('请先退出当前账号。','forbidden');
     const row=records().find(r=>r.id===adminId && r.role==='admin' && r.enabled);
     if (!row) fail('演示管理员不可用。');
     saveSession({id:row.id,version:row.version});

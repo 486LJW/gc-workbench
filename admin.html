@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="assets/site.css">
   <script defer src="supabase-config.js"></script>
   <script defer src="assets/account.js"></script>
+  <script defer src="assets/awards.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="admin" class="admin">
@@ -21,32 +22,89 @@
     <a href="login.html" hidden id="relogin">前往登录</a>
   </section>
   <div id="protected" hidden>
-    <header class="mast">
+    <header class="mast dark">
       <div class="wrap bar">
         <a class="logo" href="index.html"><img src="assets/mark.svg" width="32" height="32" alt="">工创中心</a>
-        <div class="ident"><span data-mode class="mode">正在检查配置</span><a href="app.html">工作台</a><button type="button" data-exit>退出</button></div>
+        <div class="ident"><span data-mode class="mode" hidden>正在检查配置</span><a href="app.html">工作台</a><button type="button" data-exit>退出</button></div>
       </div>
     </header>
-    <main class="wrap manager">
-      <div class="manager-heading"><div><h1>管理后台</h1><p>管理员 <span data-email></span></p></div><button class="pill secondary" type="button" id="refresh">刷新列表</button></div>
-      <p class="demo-note" data-demo hidden>以下均为本地演示数据。启用、停用和删除只影响此浏览器的示例账号。</p>
-      <p id="notice" class="notice" role="status" hidden></p>
-      <div class="user-head">
-        <h2>注册用户<span id="total"></span></h2>
-        <div class="search-row">
-          <input id="query" type="search" aria-label="按邮箱搜索" placeholder="搜索邮箱" autocomplete="off">
-          <select id="state" aria-label="按账号状态筛选"><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select>
+    <main class="manager">
+      <div class="manager-intro dark">
+        <div class="lights" aria-hidden="true"></div>
+        <div class="wrap">
+          <h1>管理后台</h1>
+          <p>管理员　<span data-email></span></p>
+          <nav class="panels" aria-label="后台功能">
+            <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="true">用户管理</button>
+            <button type="button" id="awards-tab" aria-controls="awards" aria-pressed="false">奖状生成</button>
+          </nav>
         </div>
       </div>
-      <div class="table-wrap">
-        <table>
-          <caption class="sr">注册账号、角色、最近使用和管理操作</caption>
-          <thead><tr><th>邮箱 / 注册日期</th><th>角色</th><th>状态</th><th>打开次数</th><th>最近打开工作台</th><th>管理操作</th></tr></thead>
-          <tbody id="users"></tbody>
-        </table>
-        <p id="empty" role="status">正在读取列表…</p>
+      <div class="wrap manager-body">
+        <p class="demo-note" data-demo hidden>演示账号仅保存在此浏览器中。请用示例数据体验各项操作。</p>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <section id="accounts" aria-labelledby="accounts-tab">
+          <div class="user-head">
+            <h2>注册用户<span id="total"></span></h2>
+            <div class="search-row">
+              <input id="query" type="search" aria-label="按邮箱搜索" placeholder="搜索邮箱" autocomplete="off">
+              <select id="state" aria-label="按账号状态筛选"><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select>
+              <button class="refresh" aria-label="刷新列表" title="刷新列表" type="button" id="refresh"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6"/></svg></button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption class="sr">注册账号、角色、最近使用和管理操作</caption>
+              <thead><tr><th>邮箱 / 注册日期</th><th>角色</th><th>状态</th><th>打开次数</th><th>最近打开工作台</th><th>管理操作</th></tr></thead>
+              <tbody id="users"></tbody>
+            </table>
+            <p id="empty" role="status">正在读取列表…</p>
+          </div>
+          <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
+        </section>
+        <section id="awards" aria-labelledby="awards-tab" hidden>
+          <div class="award-layout">
+            <form id="award-form" autocomplete="off">
+              <h2>奖状生成</h2>
+              <p class="fine">请按获批内容填写。仅在当前页面绘制，关闭后不保留。</p>
+              <div class="award-fields">
+                <label>获奖者<input id="recipient" required maxlength="32" placeholder="姓名、代号或团队"></label>
+                <label>奖项<input id="award" required maxlength="24" placeholder="填写奖项全称"></label>
+                <label class="span">活动名称<input id="event" required maxlength="48" placeholder="填写活动全称"></label>
+                <label class="span">颁发单位<input id="issuer" required maxlength="36" placeholder="填写颁发单位全称"></label>
+                <label>颁发日期<input type="date" id="date" required min="1000-01-01" max="9999-12-31"></label>
+                <label>证书编号<input id="number" required maxlength="32" placeholder="按登记编号填写"></label>
+              </div>
+              <div class="actions">
+                <button type="submit" class="pill primary" id="generate">生成奖状</button>
+                <button type="reset" class="clear" id="clear-award">清空内容</button>
+              </div>
+              <p id="award-error" class="notice bad" role="alert" hidden></p>
+            </form>
+            <section class="proof" aria-labelledby="proof-title">
+              <header>
+                <h3 id="proof-title">证书预览</h3>
+                <span>A4 横向</span>
+              </header>
+              <div class="paper-wrap">
+                <canvas id="paper" width="3508" height="2480" role="img" aria-label="荣誉证书空白样式">请使用支持 Canvas 的浏览器。</canvas>
+              </div>
+              <div class="proof-controls">
+                <div class="templates" role="group" aria-label="选择证书模板">
+                  <button type="button" aria-pressed="true" data-template="gold">典雅鎏金</button>
+                  <button type="button" aria-pressed="false" data-template="jade">青山叠翠</button>
+                  <button type="button" aria-pressed="false" data-template="blue">深蓝几何</button>
+                </div>
+                <div class="actions">
+                  <button type="button" class="pill secondary" id="print" disabled>打印</button>
+                  <button type="button" class="pill primary" id="export" disabled>导出 PNG</button>
+                </div>
+              </div>
+              <p class="fine" role="status" id="award-status">填写后点击「生成奖状」，核对预览再打印或导出。</p>
+            </section>
+          </div>
+        </section>
       </div>
-      <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
     </main>
     <dialog id="detail" aria-labelledby="detail-heading">
       <h2 id="detail-heading">数据概要</h2>

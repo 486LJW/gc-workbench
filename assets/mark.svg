@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <defs><linearGradient id="a" x1=".1" y1="0" x2=".88" y2="1"><stop stop-color="#54c5ff"/><stop offset=".52" stop-color="#1678ff"/><stop offset="1" stop-color="#4542e8"/></linearGradient></defs>
-  <rect width="40" height="40" rx="11.5" fill="url(#a)"/>
-  <g stroke-linejoin="round" stroke-width="2.4" stroke="white" fill="white">
-    <path d="m8.8 26.4 11.2 6.1 11.2-6.1-11.2-6Z" opacity=".48"/>
-    <path d="m8.8 20.2 11.2 6.1 11.2-6.1-11.2-6Z" opacity=".78"/>
-    <path d="m8.8 14 11.2 6.1L31.2 14 20 7.9Z"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".42" stop-color="#e4f6ff"/><stop offset="1" stop-color="#84c6ff"/>
+    </linearGradient>
+    <linearGradient id="back" x2=".94" y2=".4"><stop stop-color="#1099ff"/><stop offset="1" stop-color="#235eea"/></linearGradient>
+    <path id="sheet" d="M2.9 10 18 2.25q2-1.08 4 0L37.1 10q2.7 1.42 0 2.85L22 20.6q-2 1.08-4 0L2.9 12.85Q.2 11.42 2.9 10"/>
+  </defs>
+  <use href="#sheet" y="16.6" fill="url(#back)"/>
+  <use href="#sheet" y="8.3" fill="#49adff" stroke="#82caff" stroke-width=".5"/>
+  <use href="#sheet" fill="url(#front)" stroke="#dcf0ff" stroke-width=".6"/>
 </svg>

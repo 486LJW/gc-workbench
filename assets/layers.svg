@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 456" fill="none">
+  <defs>
+    <path id="plate" d="M46 131 Q23 118 46 106L260 10 Q290-3 320 10L534 106 Q557 118 534 131L320 232Q290 246 260 232Z"/>
+    <path id="edge" d="M34.5 118L34.5 134Q34 141 46 147L260 248Q290 262 320 248L534 147Q546 141 545.5 134V118Q546 125 534 131L320 232Q290 246 260 232L46 131Q34 125 34.5 118Z"/>
+    <linearGradient id="a" x1="0" y1=".25" x2=".96" y2=".62">
+      <stop stop-color="#60ecff"/><stop offset=".13" stop-color="#0087fb"/><stop offset=".42" stop-color="#0037c5"/><stop offset=".67" stop-color="#001361"/><stop offset=".92" stop-color="#0c50e3"/><stop offset="1" stop-color="#80d9ff"/>
+    </linearGradient>
+    <linearGradient id="b" x1=".8" y1="0" x2=".2" y2=".93">
+      <stop stop-color="#3284f6"/><stop offset=".33" stop-color="#0b408e"/><stop offset=".6" stop-color="#0d9cff"/><stop offset="1" stop-color="#b9fbff"/>
+    </linearGradient>
+    <linearGradient id="c" x1=".05" y1=".3" x2=".77" y2=".81">
+      <stop stop-color="#f1fbff"/><stop offset=".23" stop-color="#8ebcec" stop-opacity=".76"/><stop offset=".55" stop-color="#bee9ff" stop-opacity=".84"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="rail">
+      <stop stop-color="#d5efff"/><stop offset=".012" stop-color="#4484bf"/><stop offset=".04" stop-color="#042c77"/><stop offset=".09" stop-color="#299cf2"/>
+      <stop offset=".39" stop-color="#126cde"/><stop offset=".456" stop-color="#0d4396"/><stop offset=".502" stop-color="#91e1ff"/>
+      <stop offset=".54" stop-color="#eaffff"/><stop offset=".61" stop-color="#68cbff"/><stop offset=".88" stop-color="#0b3fc1"/><stop offset=".97" stop-color="#0546d3"/><stop offset="1" stop-color="#50b6ff"/>
+    </linearGradient>
+    <linearGradient id="gleam" x1="0" y1="0" x2=".94" y2=".6">
+      <stop stop-color="#2f94ff"/><stop offset=".29" stop-color="#c6f4ff"/><stop offset=".47" stop-color="#4a97e2"/><stop offset=".51" stop-color="#aff4ff"/><stop offset=".95" stop-color="#f2ffff"/>
+    </linearGradient>
+    <filter id="blur" x="-.5" y="-.6" width="2" height="2.2"><feGaussianBlur stdDeviation="16"/></filter>
+    <g id="trim">
+      <use href="#edge" fill="url(#rail)" stroke="#8acaff" stroke-width=".7"/>
+      <use href="#plate" stroke="url(#gleam)" stroke-width="2"/>
+      <use href="#plate" transform="translate(9 4) scale(.97)" stroke="#ffffff" opacity=".45"/>
+    </g>
+  </defs>
+  <g transform="translate(0 190)">
+    <use href="#plate" fill="#065dff" filter="url(#blur)"/>
+    <use href="#plate" fill="url(#a)"/>
+    <use href="#plate" transform="translate(38 -18) scale(.85)" fill="#001243" filter="url(#blur)" opacity=".7"/>
+    <use href="#trim"/>
+  </g>
+  <g transform="translate(0 100)">
+    <use href="#plate" fill="url(#b)" fill-opacity=".9"/>
+    <use href="#plate" transform="translate(42 -22) scale(.85)" fill="#01247e" filter="url(#blur)" opacity=".76"/>
+    <use href="#trim"/>
+  </g>
+  <g transform="translate(0 10)">
+    <use href="#plate" fill="url(#c)"/>
+    <use href="#trim"/>
+    <use href="#edge" fill="url(#c)" opacity=".65"/>
+    <use href="#plate" stroke="white" stroke-width="1.5"/>
+    <path d="M65 113L266 23Q290 12 315 23L509 110L267 45Z" fill="white" opacity=".28"/>
+  </g>
+</svg>
