@@ -18,6 +18,8 @@
   <script defer src="assets/cloud-admin.js"></script>
   <link rel="stylesheet" href="assets/apply.css">
   <script defer src="assets/apply.js"></script>
+  <link rel="stylesheet" href="assets/member.css">
+  <script defer src="assets/participation.js"></script>
   <script defer src="assets/feel.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
@@ -133,7 +135,7 @@
         </section>
         <section id="activities" class="cloud-panel" aria-labelledby="activities-tab" hidden>
           <div class="center-head">
-            <div><h2>活动管理</h2><p class="fine">发布后自动加入成员工作簿，报名、签到、看板、单场活动、培训和预算同步更新。名额按各自工作簿排位。</p></div>
+            <div><h2>活动管理</h2><p class="fine">成员按报名顺序共享名额。名称含「培训」或「带练」的活动同时收入培训区。下方可看报名和借用记录。</p></div>
             <div class="center-tools">
               <button type="button" id="events-refresh" class="text-action">刷新</button>
               <button type="button" id="event-new" class="pill primary">发布活动</button>
@@ -141,6 +143,19 @@
           </div>
           <p class="notice" id="events-notice" role="status" hidden></p>
           <div id="events-list" class="surface"></div>
+          <section id="service-admin" class="surface">
+            <header class="center-head"><h3>报名签到与设备借还</h3><button id="service-refresh" class="text-action" type="button">刷新记录</button></header>
+            <p class="fine">成员在工作台提交的记录直接列在这里。按北京时间显示。原工具中手工录入的名单仍留在各自的工作簿。</p>
+            <p id="service-status" class="notice" role="status" hidden></p>
+            <label>查找成员、活动或资产编号<input type="search" id="service-query" maxlength="100"></label>
+            <div id="service-records"></div>
+            <h3>通知公告</h3>
+            <form id="post-notice">
+              <label>公告正文<textarea id="post-body" maxlength="1000" rows="3" required></textarea></label>
+              <button type="submit" class="pill primary">发布公告</button>
+            </form>
+            <div id="posted-list"></div>
+          </section>
         </section>
         <dialog id="event-box" class="center-dialog" aria-labelledby="event-heading">
           <div class="center-head"><h2 id="event-heading">发布活动</h2>

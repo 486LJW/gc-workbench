@@ -161,23 +161,19 @@ window.ApplyCenter=(()=>{
     (ledger.approvals??=[]).push(receipt);
     book.patch(parts);
   }
-  function openSection(desk,r) {
-    const book=desk.GC,key=types[r.kind][3];
-    if (key==='budget') {
-      const b=book.get('budget'), id=b?.events.find(e=>e.applicationId===r.id)?.id;
-      if (id && id!==b.activeId) book.patch({budget:{...b,activeId:id}});
-    }
-    if (key==='training'||key==='calendar') {
-      const past=book.get('past',[]), i=past.findIndex(x=>x.term?.applicationId===r.id);
-      if (i!==-1) {
-        const active=desk.currentTermData(), [entry]=past.splice(i,1);
-        if (Object.values(active).some(x=>x!==null)) past.unshift(active);
-        book.patch({...entry,past});
-      }
-    }
-    if (key==='ledger'&&book.storage.getItem('gc.ledger.v1.active')==='demo')
-      book.storage.setItem('gc.ledger.v1.active','main');
-    desk.navigate(key);
+  // 成员只能从自己的已批记录读取对应回执，不跳转到可编辑的管理工具。
+  function openSection(desk,r,panel) {
+    const ledger=desk.GC.get('ledger',{});
+    const receipt=ledger.approvals?.find(row=>row.id===r.id);
+    if (!receipt) throw Error('工作簿中暂未找到这条回执。');
+    const info=el('section','','service-card');
+    info.id='receipt-copy';
+    info.append(el('strong','我的工作簿 · '+receipt.section),el('p',receipt.title+' · '+receipt.purpose));
+    const issue=ledger.issues?.find(row=>row.applicationId===r.id);
+    if (issue) info.append(el('p',issue.on+' · '+issue.name+' × '+issue.qty));
+    panel.querySelector('#receipt-copy')?.remove();
+    panel.append(info);
+    info.scrollIntoView({block:'nearest'});
   }
 
   function member(actor,desk,cloud,verify) {
@@ -232,7 +228,7 @@ window.ApplyCenter=(()=>{
         panel.append(el('p',issues.get(r.id)||('已写入工作簿 · '+types[r.kind][1]),issues.has(r.id)?'merge-warning':'receipt-time'));
         if (saved.has(r.id)&&types[r.kind][3]) actions.append(button('查看工作簿',()=>{
           if (!cloud.canMerge()) return message('请先完成工具内的编辑，或等待同步完成。',true);
-          try {openSection(desk,r);box.close();}
+          try {openSection(desk,r,panel);}
           catch(e) {message('无法切换分区。'+e.message,true);}
         },'pill primary'));
       }
@@ -361,7 +357,10 @@ window.ApplyCenter=(()=>{
     $('apply-new').onclick=()=>editor();
     watch(refresh);
     setInterval(()=>{if (!stopped&&!busy&&issues.size&&!document.hidden) reconcile();},1400);
-    return {refresh,lock(){
+    return {refresh,rows:()=>rows,begin(type,fields={}){
+      entry.click();
+      editor({id:crypto.randomUUID(),revision:0,kind:type,fields});
+    },lock(){
       version++;stopped=true;rows=[];previous='';drafts={};dirty=false;edit=null;
       list.replaceChildren();fields.replaceChildren();panel.replaceChildren();entry.hidden=true;
     }};
@@ -486,7 +485,7 @@ window.ApplyCenter=(()=>{
     $('batch-reject').onclick=()=>batch('rejected');
     $('review-close').onclick=()=>{if (!busy) box.close();};
     box.addEventListener('cancel',e=>{if (busy) e.preventDefault();});
-    box.addEventListener('close',()=>{opening++;reviewing=[];opinion.value='';panel.replaceChildren();});
+    box.addEventListener('close',()=>{if (box.open) return; opening++;reviewing=[];opinion.value='';panel.replaceChildren();});
     form.onsubmit=async e=>{
       e.preventDefault();
       if (busy||stopped||!reviewing.length||!e.submitter||e.submitter.hidden) return;

@@ -174,5 +174,19 @@ const books = {demo:`);
     }
     return html;
   }
-  return Object.freeze({prepare,page,describe});
+  function member(source) {
+    // 首页由成员模式接管。工具栏只保留个人绘图、估算与工作簿操作。
+    let s=swap(source,"    add('转为预算',makeBudget);","");
+    s=swap(s,"function actions(k){","function actions(k){ if(!catalog.some(t=>t.id===k)) return parent.MemberDesk.denied();");
+    s=swap(s,"  const t=catalog.find(t=>t.id===id);",`  if(id&&!catalog.some(t=>t.id===id)){
+      parent.MemberDesk.denied();
+      return;
+    }
+    const t=catalog.find(t=>t.id===id);`);
+    s=swap(s,"parent.LiveDesk.describe(catalog);","parent.LiveDesk.describe(catalog); catalog.find(t=>t.id==='estimate').how='按实际人数与询价试算。';");
+    s=swap(s,">全部工具</button>",">返回主页</button>");
+    s=swap(s,'</head>','<style>#home,#help{display:none!important}</style></head>');
+    return s;
+  }
+  return Object.freeze({prepare,page,describe,member});
 })();

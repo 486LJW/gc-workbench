@@ -533,7 +533,7 @@
         }
       }
     };
-    return {refresh,lock(){
+    return {refresh,rows:()=>rows,lock(){
       clearTimeout(timer);
       version++;
       rows=[];

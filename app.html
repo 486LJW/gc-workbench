@@ -17,6 +17,9 @@
   <script defer src="assets/center.js"></script>
   <link rel="stylesheet" href="assets/apply.css">
   <script defer src="assets/apply.js"></script>
+  <link rel="stylesheet" href="assets/member.css">
+  <script defer src="assets/participation.js"></script>
+  <script defer src="assets/member.js"></script>
   <script defer src="assets/feel.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
@@ -56,6 +59,38 @@
       <p id="activity-info"></p>
       <p id="activity-status" role="status" hidden></p>
     </section>
+    <section id="lobby" aria-label="成员工作台" hidden>
+      <div class="console">
+        <div class="mode-line">
+          <button type="button" id="mode-prev" aria-label="上一模式">‹</button>
+          <div id="mode-tabs" role="tablist" aria-label="工作模式"></div>
+          <button type="button" id="mode-next" aria-label="下一模式">›</button>
+        </div>
+        <div class="console-title"><div><p id="console-date"></p><h1 id="mode-title"></h1></div>
+          <button id="bulletin" type="button"><span id="bulletin-icon"></span><span id="bulletin-line"></span></button></div>
+        <div id="stage"><div id="mode-track"></div></div>
+        <div class="console-foot">
+          <span id="selection" aria-live="polite"></span>
+          <div id="mode-dots" aria-hidden="true"></div>
+          <span class="keytips"><kbd>←</kbd><kbd>→</kbd> 选择　<kbd>↵</kbd> 进入</span>
+          <span class="swipetip">左右滑动切换</span>
+        </div>
+        <section class="shortcuts" aria-label="个人动态">
+          <button type="button" data-open="scheduleme"></button>
+          <button type="button" data-open="records"></button>
+          <button type="button" data-open="missions"></button>
+        </section>
+        <p id="member-state" role="status" hidden></p>
+      </div>
+    </section>
+    <dialog id="member-box" class="center-dialog" aria-labelledby="member-title">
+      <header class="center-head"><h2 id="member-title" tabindex="-1" autofocus></h2>
+        <div class="center-tools"><button type="button" id="member-refresh" class="text-action">刷新</button>
+        <button class="dismiss" id="member-close" type="button" aria-label="关闭">×</button></div>
+      </header>
+      <p id="member-notice" class="notice" role="status" hidden></p>
+      <div id="member-content"></div>
+    </dialog>
     <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
     <dialog id="apply-box" class="center-dialog sheet" aria-labelledby="apply-heading">
       <header class="center-head"><div><h2 id="apply-heading" tabindex="-1">申请中心</h2><p class="fine" id="apply-summary" role="status">正在读取申请…</p></div>

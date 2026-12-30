@@ -346,7 +346,7 @@ function setupCloudAdmin(verify,applications) {
   async function directory() {
     const [users,stamps]=await Promise.all([api.list(),api.adminWorkbooks()]);
     const times=new Map(stamps.map(row=>[row.user_id,row.synced_at]));
-    return users.filter(u=>u.role==='member').map(({id,email,enabled})=>({
+    return users.filter(u=>u.role==='member'||times.has(u.id)).map(({id,email,enabled})=>({
       user_id:id,email,enabled,synced_at:times.get(id)??null
     })).sort((a,b)=>(b.synced_at||'').localeCompare(a.synced_at||'')||a.email.localeCompare(b.email));
   }

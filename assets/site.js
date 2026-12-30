@@ -7,11 +7,19 @@
   const params = new URLSearchParams(location.search);
   const demo = auth.mode === 'demo';
   const workspace = 'app.html';
-  const tool = (page==='workspace' ? location.hash.slice(1) : params.get('tool')) || '';
+  const tool = (page==='workspace' ? location.hash.slice(1)||params.get('tool') : params.get('tool')) || '';
   const route = /^[a-z]{1,24}$/.test(tool) ? tool : '';
+  const personal=[
+    [['events','活动大厅','报名、候补与本人签到'],['scheduleme','我的日程','查看已报名场次与地点'],['news','通知公告','查看新公告、活动与审批消息'],['layout','场地平面布置','排布桌椅、电源和出口，导出平面图']],
+    [['learn','培训带练','选课与报名'],['guide','入社指南','入社准备与注意事项'],['library','资料下载','保存入门和培训资料'],['growth','我的成长','查看个人参与记录']],
+    [['reserve','预约设备','按编号和时段预约'],['borrow','仪器借还','登记借用与归还'],['records','预约与借用记录','查看使用时段和归还状态'],['requests','申请中心','设备、物资、场地等申请与进度']],
+    [['estimate','经费估算','按询价试算项目费用'],['missions','我的任务','查看要求并提交'],['questions','常见问题','查看操作帮助'],['feedback','反馈建议','向负责人提交建议']]
+  ];
+  const memberRoutes=new Set(personal.flat().map(([id])=>id));
+  const allowed=actor=>actor.role==='admin'||(actor.role==='member'&&!toAdmin&&(!tool||memberRoutes.has(tool)));
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
-  let clearAwards, center, cloud, applications;
+  let clearAwards, center, cloud, applications, services;
   const metrics = ['registrations','attendance','trainings','equipment'];
   function address(file,note='') {
     const query = new URLSearchParams();
@@ -63,6 +71,7 @@
     center?.lock();
     cloud?.lock();
     applications?.lock();
+    services?.lock();
     clearAwards?.();
     for (const dialog of all('dialog')) if (dialog.open) dialog.close();
     if ($('mount')) $('mount').replaceChildren();
@@ -71,12 +80,35 @@
   });
   function home() {
     alertNote(params.get('note'));
+    let renderedRole='';
     const update = async()=>{
       let actor;
       try { actor=await auth.me(); }
       catch (e) { say(auth.message(e),true); }
       paintIdentity(actor);
-      $('teaching-count').textContent=actor?.role==='admin'?'4':'3';
+      const role=actor?.role||'guest';
+      if (renderedRole===role) return;
+      renderedRole=role;
+      const admin=role==='admin';
+      groups.forEach(({links,story,original,copy},i)=>{
+        const rows=personal[i];
+        links.replaceChildren(...(admin?original:rows.map(([id,title,hint],j)=>{
+          const link=document.createElement('a');
+          link.setAttribute('href',workspace+'#'+id);
+          link.innerHTML=appIcon([['calendar','signin','event','layout'],['training','member','schedule','dashboard'],['equipment','inventory','ledger','room'],['estimate','calendar','faq','bot']][i][j])+'<b>'+title+'</b><span>'+hint+'</span>';
+          return link;
+        })));
+        story.innerHTML=admin?copy:[
+          '<h3>选一场活动，<br>留好时间。</h3><p>报名后在自己的日程里查看地点和名额状态。活动当天可以签到。</p>',
+          '<h3>第一次来？</h3><p>先了解入社步骤，再挑选带练。签到后，回到个人记录查看进度。</p>',
+          '<h3>出发前，<br>查一次记录。</h3><p>核对资产编号、时段和待归还的仪器。需审批的事项从申请中心提交。</p>',
+          '<h3>做好准备，<br>带上问题。</h3><p>先试算项目开支，查看任务要求。有疑问可以直接提交建议。</p>'
+        ][i];
+        choices[i].querySelector('sup').textContent=String(admin?original.length:rows.length);
+      });
+      catalog.querySelector('.catalog-note').textContent=admin?'共 19 个工具，按账号权限显示。':'成员与新生 · 16 项常用功能';
+      catalog.hidden=false;
+      document.querySelector('.showcase').hidden=actor?.role==='member';
       filter();
     };
 
@@ -148,6 +180,10 @@
         a.insertAdjacentHTML('afterbegin',appIcon(id));
       }
     }
+    const groups=all('.collection').map(group=>{
+      const links=group.querySelector('.tool-list'),story=group.querySelector('.story');
+      return {links,story,original:[...links.querySelectorAll('a')],copy:story.innerHTML};
+    });
     update();
     auth.observe(update);
     const themes=all('[data-theme-option]');
@@ -185,7 +221,7 @@
   function accountForm() {
     const reg=page==='register';
     const next = actor => {
-      if ((toAdmin || route==='cert') && actor.role!=='admin') return go('index.html?note=denied');
+      if (!allowed(actor)) return go('index.html?note=denied');
       go(toAdmin ? 'admin.html' : workspace+(route?'#'+route:''));
     };
     $('switch').href=address(reg?'login.html':'register.html');
@@ -243,6 +279,7 @@
       center?.lock();
       cloud?.lock();
       applications?.lock();
+      services?.lock();
       clearAwards?.();
       for (const dialog of all('dialog')) if (dialog.open) dialog.close();
       $('checkpoint').hidden=false;
@@ -256,7 +293,7 @@
           lock();
           return go(address('login.html','required'));
         }
-        if (!actor.enabled || ((page==='admin' || route==='cert') && actor.role!=='admin')
+        if (!actor.enabled || !allowed(actor)
             || (initialRole==='admin' && actor.role!=='admin')) {
           lock();
           return go('index.html?note=denied');
@@ -268,6 +305,7 @@
           initialId=actor.id;
           initialRole=actor.role;
           if (page==='admin') {
+            services=Participation.admin(verify);
             center=setupTaskCenter(verify);
             applications=window.ApplyCenter.admin(verify);
             cloud=setupCloudAdmin(verify,applications);
@@ -281,6 +319,7 @@
               if (!$('protected').hidden) {
                 history.replaceState(null,'',location.pathname+'#'+id);
                 cloud.select(id);
+                services.refresh();
                 applications.refresh();
                 document.title=$(id+'-tab').firstChild?.textContent+' · 管理后台 · 工创工作台';
                 if (id==='tasks'||id==='stats') center.refresh();
@@ -304,6 +343,7 @@
         } else {
           cloud?.refresh();
           applications?.refresh();
+          services?.refresh();
           if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
           else if (center) await center.refresh();
         }
@@ -325,21 +365,23 @@
     $('retry').onclick=verify;
     $('relogin').href=address('login.html');
     addEventListener('pagehide',lock);
+    // 归档页面中的对话框、订阅和旧身份都已锁定，恢复时从当前会话重建。
+    addEventListener('pageshow',event=>{if (event.persisted) location.reload();});
     auth.observe(verify);
     return verify();
   }
-  // 发布文件保持原样。成员视图在 iframe 启动前去掉证书目录项和对应的子页，
-  // 搜索、工具切换、成长档案的关联入口和内部 hash 导航共用这份目录。
+  // 仅装入成员能独立使用的两份工具子页，业务操作由外层按账号办理。
   function memberView(payload) {
     const block=/<script type="application\/json" id="bundle">([\s\S]*?)<\/script>/;
     const match=payload.match(block);
     if (!match) throw Error('工具目录无法读取');
     const data=JSON.parse(match[1]);
-    data.catalog=data.catalog.filter(item=>item.id!=='cert');
-    delete data.pages.cert;
-    if (data.catalog.length!==18 || Object.keys(data.pages).length!==18) throw Error('工具目录有误');
+    const keep=['layout','estimate'];
+    data.catalog=data.catalog.filter(item=>keep.includes(item.id));
+    data.pages=Object.fromEntries(keep.map(id=>[id,data.pages[id]]));
+    if (data.catalog.length!==keep.length || !keep.every(id=>data.pages[id])) throw Error('工具目录有误');
     const safe=JSON.stringify(data).replaceAll('<','\\u003c');
-    return payload.replace(block,()=>'<script type="application/json" id="bundle">'+safe+'</script>');
+    return window.LiveDesk.member(payload).replace(block,()=>'<script type="application/json" id="bundle">'+safe+'</script>');
   }
   async function mountDesk(verify,actor) {
     const mount=$('mount');
@@ -367,9 +409,23 @@
       }
       frame.hidden=false;
       $('load')?.remove();
-      if (route) frame.contentDocument.querySelector('[data-tool="'+route+'"]')?.click();
+      if (actor.role==='member') {
+        services=window.MemberDesk(actor,desk,cloud,applications,verify,center);
+        const change=()=>{
+          const next=location.hash.slice(1);
+          if (next&&!memberRoutes.has(next)) {
+            services.lock();$('protected').hidden=true;go('index.html?note=denied');
+          } else services.route(next);
+        };
+        addEventListener('hashchange',change);
+        services.route(route);
+      } else if (route) frame.contentDocument.querySelector('[data-tool="'+route+'"]')?.click();
       function syncRoute(){
         const hash=desk.location.hash;
+        if (actor.role==='member') {
+          services.tool(hash.slice(1));
+          return;
+        }
         document.title=hash?desk.document.title:'我的工作台 · 工创工作台';
         if (!hash || /^#[a-z]{1,24}$/.test(hash)) history.replaceState(null,'',location.pathname+hash);
       }
@@ -382,7 +438,9 @@
         say('未能记录打开次数。工作簿请另存到本机。',true);
       }
     },{once:true});
-    frame.srcdoc=window.LiveDesk.prepare(actor.role==='admin' ? payload : memberView(payload));
+    const adapted=window.LiveDesk.prepare(payload);
+    if (actor.role==='member') document.body.classList.add('personal');
+    frame.srcdoc=actor.role==='admin'?adapted:memberView(adapted);
     frame.hidden=true;
     mount.append(frame);
     let draft;
@@ -442,7 +500,7 @@
       $('target').textContent=row.email;
       $('change-heading').textContent=label+'账号？';
       $('consequence').textContent={
-        remove:'账号、角色、打开记录、概要、云端工作簿及该账号的任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
+        remove:'账号、角色、打开记录、概要、云端工作簿、报名、预约、借还、申请及任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
         enable:'此账号可以重新登录工作台。',
         disable:'此账号将不能登录、同步工作簿、提交任务或概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
       }[kind];

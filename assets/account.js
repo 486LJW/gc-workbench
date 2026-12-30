@@ -35,6 +35,11 @@ window.Account = (() => {
     return error instanceof AccountError ? error.message : '操作未完成。请检查站点存储权限和网络后重试。';
   }
   const taskErrors = new Map([
+    ['GC_ENROLL_STATE','名额或报名状态已变化。仅活动当天的正式席位可以签到。'],
+    ['GC_RESOURCE_INPUT','请核对资产编号和名称，结束须晚于开始与当前时间。'],
+    ['GC_RESOURCE_BUSY','此编号在所选时段已被占用或有逾期未还记录，请换时段或联系负责人。'],
+    ['GC_RESOURCE_STATE','没有可操作的个人记录，请刷新后核对。'],
+    ['GC_NOTICE_STATE','请检查公告内容或刷新后重试。'],
     ['GC_APPLY_INPUT','请检查必填项、日期和时段。数量须为正整数，金额须大于零且至多两位小数。'],
     ['GC_APPLY_CONFLICT','记录已更新或无权操作，本次未更改。请重新核对状态。'],
     ['GC_ROOM_CONFLICT','该场地同时段已有获批预约，本次未更改。请核对地点和时间。'],
@@ -290,6 +295,11 @@ window.Account = (() => {
       }
       saveTasks(tasks);
       localStorage.removeItem(bookKey(id));
+      if (localStorage.getItem(serviceKey)) {
+        const data=service();
+        for (const k of ['events','resources']) data[k]=data[k].filter(r=>r.user_id!==id);
+        localStorage.setItem(serviceKey,JSON.stringify(data));
+      }
       const remaining=applications().filter(a=>a.user_id!==id);
       if (localStorage.getItem(applicationKey)) saveApplications(remaining);
       for (const suffix of ['',':auto',':versions']) localStorage.removeItem(deviceKey(id)+suffix);
@@ -686,7 +696,103 @@ window.Account = (() => {
   }
   // 本机草稿与服务端快照分开存放。仅由登录外层按已核验的账号取用。
   const deviceKey=id=>prefix+':device:'+id;
-  return Object.freeze({saveApplication,withdrawApplication,myApplications,adminApplications,reviewApplications,
+  // 演示服务按账号返回报名、预约与借用。排序在过滤前计算，名额变更不写其他人的行。
+  const serviceKey=prefix+':participation';
+  const service=()=>JSON.parse(localStorage.getItem(serviceKey)||'{"events":[],"resources":[],"notices":[]}');
+  const beijing=()=>new Date(Date.now()+28800000).toISOString().slice(0,16);
+  function serviceChange(admin,fn) {
+    const owner=localActor(records(),admin).id;
+    return localChange(()=>{
+      const id=localActor(records(),admin).id;
+      if (id!==owner) fail('登录状态已变化。','login');
+      const data=service();
+      fn(data,id);
+      localStorage.setItem(serviceKey,JSON.stringify(data));
+    });
+  }
+  function participation(data,owner) {
+    const catalog=new Map(localActivities().map(a=>[a.id,a])), places=new Map();
+    const mine=r=>!owner||r.user_id===owner;
+    const events=data.events.slice().sort((a,b)=>Number(!a.checked_at)-Number(!b.checked_at)||
+      a.joined_at.localeCompare(b.joined_at)||a.user_id.localeCompare(b.user_id)).map(r=>{
+      const activity=catalog.get(r.activity_id), n=(places.get(r.activity_id)||0)+1;
+      if (!r.cancelled_at) places.set(r.activity_id,n);
+      const status=r.cancelled_at?'cancelled':!activity?'removed':r.checked_at?'checked':n>activity.capacity?'waiting':'joined';
+      const {snapshot,...row}=r;
+      return {...row,status,activity:activity||snapshot};
+    }).filter(mine).sort((a,b)=>b.joined_at.localeCompare(a.joined_at));
+    return {events,resources:data.resources.filter(mine),notices:data.notices.filter(n=>!n.withdrawn_at)};
+  }
+  async function myParticipation() {
+    checkConfig();
+    if (!demo) return rpc('gc_my_participation');
+    const actor=localActor(records());
+    return participation(service(),actor.id);
+  }
+  async function adminParticipation() {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_participation');
+    localActor(records(),true);
+    return participation(service());
+  }
+  async function enroll(activity,action) {
+    checkConfig();
+    if (!demo) return rpc('gc_enroll',{p_activity:activity,p_action:action});
+    return serviceChange(false,(data,id)=>{
+      const a=localActivities().find(r=>r.id===activity);
+      if (!a) taskError('GC_ACTIVITY_CONFLICT');
+      const row=data.events.find(r=>r.activity_id===activity&&r.user_id===id);
+      const today=beijing().slice(0,10);
+      if (action==='join'&&(!row||row.cancelled_at)&&a.day>=today) {
+        const item={user_id:id,activity_id:activity,snapshot:a,joined_at:now(),cancelled_at:null,checked_at:null};
+        if (row) Object.assign(row,item);
+        else data.events.push(item);
+      } else if (action==='cancel'&&row&&!row.cancelled_at&&!row.checked_at) row.cancelled_at=now();
+      else if (action==='check'&&a.day===today&&participation(data,id).events.some(r=>r.activity_id===activity&&r.status==='joined')) {
+        row.checked_at=now();row.snapshot=a;
+      } else taskError('GC_ENROLL_STATE');
+    });
+  }
+  async function useResource({kind,asset,name,starts,ends}) {
+    checkConfig();
+    asset=String(asset??'').trim().toUpperCase();
+    name=String(name??'').trim();
+    const valid=s=>typeof s==='string'&&s.length===16&&s[10]==='T'&&validDay(s.slice(0,10))&&validTime(s.slice(11));
+    if (!['booking','loan'].includes(kind)||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||
+        !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)||!valid(starts)||!valid(ends)||starts>=ends) taskError('GC_RESOURCE_INPUT');
+    if (!demo) return rpc('gc_use_resource',{p_kind:kind,p_asset:asset,p_name:name,p_starts:starts,p_ends:ends});
+    return serviceChange(false,(data,id)=>{
+      if (ends<=beijing()) taskError('GC_RESOURCE_INPUT');
+      if (data.resources.some(r=>r.asset===asset&&!r.closed_at&&r.starts<ends&&
+           (starts<r.ends||r.kind==='loan'&&r.ends<=beijing()))) taskError('GC_RESOURCE_BUSY');
+      data.resources.unshift({id:crypto.randomUUID(),user_id:id,kind,asset,name,starts,ends,created_at:now(),closed_at:null});
+    });
+  }
+  async function closeResource(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_close_resource',{p_id:id});
+    return serviceChange(false,(data,user)=>{
+      const row=data.resources.find(r=>r.id===id&&r.user_id===user&&!r.closed_at);
+      if (!row) taskError('GC_RESOURCE_STATE');
+      row.closed_at=now();
+    });
+  }
+  async function setNotice(id,body='') {
+    checkConfig();
+    body=String(body).trim();
+    if (!demo) return rpc('gc_notice',{p_id:id,p_body:body});
+    return serviceChange(true,data=>{
+      if (id===null&&body&&body.length<=1000) {
+        data.notices.unshift({id:crypto.randomUUID(),body,posted_at:now(),withdrawn_at:null});
+      } else {
+        const item=data.notices.find(n=>n.id===id&&!n.withdrawn_at);
+        if (!item) taskError('GC_NOTICE_STATE');
+        item.withdrawn_at=now();
+      }
+    });
+  }
+  return Object.freeze({myParticipation,adminParticipation,enroll,useResource,closeResource,setNotice,
+    saveApplication,withdrawApplication,myApplications,adminApplications,reviewApplications,
     applicationStats,exportApplications,applicationDetail,memberSubmissions,deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
     mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
     publishTask,withdrawTask,myTasks,submitTask,taskList,taskProgress,adminStats});
