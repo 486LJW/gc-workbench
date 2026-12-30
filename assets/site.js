@@ -11,7 +11,7 @@
   const route = /^[a-z]{1,24}$/.test(tool) ? tool : '';
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
-  let clearAwards, center;
+  let clearAwards, center, cloud;
   const metrics = ['registrations','attendance','trainings','equipment'];
   function address(file,note='') {
     const query = new URLSearchParams();
@@ -61,6 +61,7 @@
     el.disabled=true;
     if ($('protected')) $('protected').hidden=true;
     center?.lock();
+    cloud?.lock();
     clearAwards?.();
     for (const dialog of all('dialog')) if (dialog.open) dialog.close();
     if ($('mount')) $('mount').replaceChildren();
@@ -168,7 +169,15 @@
       screen.style.height=Math.ceil(height*width/virtual)+'px';
     }
     frame.addEventListener('load',fit);
-    if (window.ResizeObserver) new ResizeObserver(fit).observe(screen);
+    // 高度是 fit 的输出。只响应宽度变化，并在下一帧调整，避免在观察回调内反复改自身尺寸。
+    if (window.ResizeObserver) {
+      let observedWidth;
+      new ResizeObserver(([entry])=>{
+        if (observedWidth===entry.contentRect.width) return;
+        observedWidth=entry.contentRect.width;
+        requestAnimationFrame(fit);
+      }).observe(screen);
+    }
     addEventListener('resize',fit);
     fit();
   }
@@ -231,6 +240,7 @@
     const lock=()=>{
       $('protected').hidden=true;
       center?.lock();
+      cloud?.lock();
       clearAwards?.();
       for (const dialog of all('dialog')) if (dialog.open) dialog.close();
       $('checkpoint').hidden=false;
@@ -257,32 +267,39 @@
           initialRole=actor.role;
           if (page==='admin') {
             center=setupTaskCenter(verify);
+            cloud=setupCloudAdmin(verify);
+            const panels=['accounts','members','activities','tasks','stats','awards'];
             const selectPanel=id=>{
-              for (const key of ['accounts','tasks','stats','awards']) {
+              for (const key of panels) {
                 $(key).hidden=key!==id;
                 $(key+'-tab').setAttribute('aria-pressed',String(key===id));
               }
               if (id!=='accounts') say();
               if (!$('protected').hidden) {
                 history.replaceState(null,'',location.pathname+'#'+id);
+                cloud.select(id);
                 if (id==='tasks'||id==='stats') center.refresh();
                 else if (id==='accounts') $('refresh').onclick?.();
               }
             };
             clearAwards=setupAwards(initialId,verify,selectPanel);
+            for (const key of ['members','activities']) $(key+'-tab').onclick=()=>selectPanel(key);
             const tab=location.hash.slice(1);
-            if (['awards','tasks','stats'].includes(tab)) $(tab+'-tab').click();
+            if (panels.slice(1).includes(tab)) $(tab+'-tab').click();
             await manager(verify);
           } else {
             if (actor.role==='member') {
               center=setupMemberTasks(verify);
               center.refresh();
             }
-            await mountDesk(verify,actor.role==='admin');
+            await mountDesk(verify,actor);
           }
           started=true;
-        } else if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
-        else if (center) await center.refresh();
+        } else {
+          cloud?.refresh();
+          if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
+          else if (center) await center.refresh();
+        }
       } catch(e) {
         lock();
         if (['login','disabled'].includes(e.code)) return go(address('login.html',e.code==='disabled'?'disabled':'required'));
@@ -312,7 +329,7 @@
     const safe=JSON.stringify(data).replaceAll('<','\\u003c');
     return payload.replace(block,()=>'<script type="application/json" id="bundle">'+safe+'</script>');
   }
-  async function mountDesk(verify,isAdmin) {
+  async function mountDesk(verify,actor) {
     const mount=$('mount');
     const frame=document.createElement('iframe');
     frame.id='desk';
@@ -337,13 +354,14 @@
       desk.addEventListener('hashchange',syncRoute);
       syncRoute();
       $('share').disabled=false;
+      cloud=setupDeskCloud(desk,actor,verify);
       try { await auth.opened(); }
       catch (e) {
         if (['disabled','login'].includes(e.code)) return verify();
         say('未能记录打开次数。工作簿请另存到本机。',true);
       }
     },{once:true});
-    frame.srcdoc=isAdmin ? payload : memberView(payload);
+    frame.srcdoc=actor.role==='admin' ? payload : memberView(payload);
     mount.replaceChildren(frame);
     let draft;
     $('share').onclick=()=>{
@@ -402,9 +420,9 @@
       $('target').textContent=row.email;
       $('change-heading').textContent=label+'账号？';
       $('consequence').textContent={
-        remove:'账号、角色、打开记录、概要及该账号的任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
+        remove:'账号、角色、打开记录、概要、云端工作簿及该账号的任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
         enable:'此账号可以重新登录工作台。',
-        disable:'此账号将不能登录、提交任务或概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
+        disable:'此账号将不能登录、同步工作簿、提交任务或概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
       }[kind];
       say('',false,'change-error');
       $('apply').textContent='确认'+label;
@@ -452,6 +470,7 @@
         if (['forbidden','disabled','login'].includes(e.code)) {
           $('protected').hidden=true;
           center?.lock();
+          cloud?.lock();
           clearAwards?.();
           for (const dialog of all('dialog')) if (dialog.open) dialog.close();
           if (e.code==='forbidden') go('index.html?note=denied');

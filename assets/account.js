@@ -18,6 +18,8 @@ window.Account = (() => {
   const sessionKey = prefix + ':session';
   const usersKey = prefix + ':users';
   const tasksKey = prefix + ':tasks';
+  const activitiesKey = prefix + ':activities';
+  const bookKey = id => prefix + ':workbook:' + id;
   const eventKey = prefix + ':logout';
   // 同一来源的不同 Pages 子目录，或演示切换为正式项目，也不能复用上一个账号的暂存。
   const ownerKey = 'gc.center.v1:book-owner';
@@ -33,6 +35,10 @@ window.Account = (() => {
     return error instanceof AccountError ? error.message : '操作未完成。请检查站点存储权限和网络后重试。';
   }
   const taskErrors = new Map([
+    ['GC_BOOK_INPUT','请同步有效的工作簿，原始 JSON 不能超过 4 MiB。'],
+    ['GC_BOOK_CONFLICT','云端已变更。请先核对最新时间和本地内容，再手动确认同步。'],
+    ['GC_ACTIVITY_INPUT','请核对活动名称、日期、场地、名额及北京时间。结束时间须晚于开始时间。'],
+    ['GC_ACTIVITY_CONFLICT','此活动已被修改或删除。请刷新并重新核对。'],
     ['GC_TASK_INPUT','请填写标题（最多 80 字）、说明（最多 2000 字）和有效截止时间。'],
     ['GC_TASK_DUE','截止时间须晚于当前时间。'],
     ['GC_TASK_TARGETS','请至少选择一名已启用的普通成员。若名单已变化，请重新打开发布窗口。'],
@@ -238,7 +244,7 @@ window.Account = (() => {
       if (e.key===eventKey && e.newValue && JSON.parse(e.newValue).id===readSession()?.id) {
         reset();
         callback();
-      } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===null)) callback();
+      } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===activitiesKey || e.key===null)) callback();
     });
     addEventListener('pageshow',e=>{ if (e.persisted) callback(); });
     document.addEventListener('visibilitychange',()=>{ if (!document.hidden) callback(); });
@@ -280,6 +286,7 @@ window.Account = (() => {
         t.submissions=t.submissions.filter(s=>s.user_id!==id);
       }
       saveTasks(tasks);
+      localStorage.removeItem(bookKey(id));
       write(users.filter(u=>u.id!==id));
     });
   }
@@ -444,6 +451,92 @@ window.Account = (() => {
     }
     return result;
   }
-  return Object.freeze({mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
+  // 演示快照按账号单独存放，账号列表、任务和概要中均不携带原文。
+  const localBook = id => JSON.parse(localStorage.getItem(bookKey(id)) || 'null');
+  async function syncWorkbook(workbook,expected=null) {
+    checkConfig();
+    if (typeof workbook!=='string' || new TextEncoder().encode(workbook).length>4194304)
+      taskError('GC_BOOK_INPUT');
+    let doc;
+    try {doc=JSON.parse(workbook);} catch {taskError('GC_BOOK_INPUT');}
+    if (doc?.format!=='gongchuang-desk/1' || !doc.data || typeof doc.data!=='object' ||
+        Array.isArray(doc.data) || !Number.isInteger(doc.check) ||
+        !Object.values(doc.data).every(v=>typeof v==='string')) taskError('GC_BOOK_INPUT');
+    if (!demo) return rpc('gc_sync_workbook',{p_workbook:workbook,p_expected:expected});
+    const owner=localActor(records()).id;
+    return localChange(()=>{
+      const id=localActor(records()).id;
+      if (id!==owner) fail('登录状态已变化。','login');
+      const prior=localBook(id)?.synced_at ?? null;
+      if (prior!==expected) taskError('GC_BOOK_CONFLICT');
+      const synced_at=new Date(Math.max(Date.now(),prior?Date.parse(prior)+1:0)).toISOString();
+      localStorage.setItem(bookKey(id),JSON.stringify({user_id:id,workbook,synced_at}));
+      return {synced_at};
+    });
+  }
+  async function myWorkbook() {
+    checkConfig();
+    if (!demo) return rpc('gc_my_workbook');
+    return localBook(localActor(records()).id);
+  }
+  async function adminWorkbooks() {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_workbooks');
+    const users=records();
+    localActor(users,true);
+    return users.flatMap(({id,email,enabled})=>{
+      const item=localBook(id);
+      return item ? [{user_id:id,email,enabled,synced_at:item.synced_at}] : [];
+    }).sort((a,b)=>b.synced_at.localeCompare(a.synced_at));
+  }
+  async function adminWorkbook(id) {
+    checkConfig();
+    if (!demo) return rpc('gc_admin_workbook',{p_user:id});
+    localActor(records(),true);
+    return localBook(id);
+  }
+  const localActivities=()=>JSON.parse(localStorage.getItem(activitiesKey)||'[]');
+  async function activities() {
+    checkConfig();
+    if (!demo) return rpc('gc_activities_list');
+    localActor(records());
+    return localActivities().sort((a,b)=>(a.day+a.starts+a.id).localeCompare(b.day+b.starts+b.id));
+  }
+  async function saveActivity({id=null,revision=0,name,day,starts,ends,place,capacity,description=''}) {
+    checkConfig();
+    if (demo) localActor(records(),true);
+    name=String(name??'').trim();
+    place=String(place??'').trim();
+    description=String(description).trim();
+    const validTime=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+    if (!name || name.length>40 || !place || place.length>60 || /[\x00-\x1f\x7f]/.test(name+place)
+        || description.length>2000 || !/^[1-9]\d{3}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day))
+        || new Date(day).toISOString().slice(0,10)!==day || !validTime(starts) || !validTime(ends) || starts>=ends
+        || !Number.isInteger(capacity) || capacity<1 || capacity>99999) taskError('GC_ACTIVITY_INPUT');
+    if (!demo) return rpc('gc_save_activity',{p_id:id,p_revision:revision,p_name:name,p_day:day,
+      p_starts:starts,p_ends:ends,p_place:place,p_capacity:capacity,p_description:description});
+    return localChange(()=>{
+      localActor(records(),true);
+      const rows=localActivities(),index=rows.findIndex(a=>a.id===id);
+      if (id ? rows[index]?.revision!==revision : revision!==0) taskError('GC_ACTIVITY_CONFLICT');
+      const item={id:id||crypto.randomUUID(),revision:revision+1,name,day,starts,ends,place,capacity,description,updated_at:now()};
+      if (id) rows[index]=item;
+      else rows.push(item);
+      localStorage.setItem(activitiesKey,JSON.stringify(rows));
+      return item;
+    });
+  }
+  async function deleteActivity(id,revision) {
+    checkConfig();
+    if (!demo) return rpc('gc_delete_activity',{p_id:id,p_revision:revision});
+    return localChange(()=>{
+      localActor(records(),true);
+      const rows=localActivities();
+      if (!rows.some(a=>a.id===id && a.revision===revision)) taskError('GC_ACTIVITY_CONFLICT');
+      localStorage.setItem(activitiesKey,JSON.stringify(rows.filter(a=>a.id!==id)));
+    });
+  }
+  return Object.freeze({syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
+    mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,
     publishTask,withdrawTask,myTasks,submitTask,taskList,taskProgress,adminStats});
 })();

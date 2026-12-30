@@ -9,8 +9,10 @@
   <link rel="icon" href="assets/mark.svg">
   <link rel="stylesheet" href="assets/site.css">
   <link rel="stylesheet" href="assets/center.css">
+  <link rel="stylesheet" href="assets/cloud.css">
   <script defer src="supabase-config.js"></script>
   <script defer src="assets/account.js"></script>
+  <script defer src="assets/cloud.js"></script>
   <script defer src="assets/center.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
@@ -28,12 +30,47 @@
       <span data-mode class="mode" hidden>正在检查配置</span>
       <span data-email class="email"></span>
       <button id="my-tasks" type="button" aria-haspopup="dialog" hidden>我的任务<span id="pending-count" hidden></span></button>
+      <button id="sync-open" type="button" aria-haspopup="dialog" disabled>同步到云端<span id="sync-badge">待核对</span></button>
       <button id="share" type="button" disabled>提交概要</button>
       <a href="admin.html" data-admin hidden>管理后台</a>
       <button type="button" data-exit>退出</button>
     </header>
     <p id="notice" class="notice" role="status" hidden></p>
+    <section id="dispatch" aria-label="后台活动" hidden>
+      <div class="dispatch-row">
+        <label for="activity-choice">后台活动</label>
+        <select id="activity-choice"></select>
+        <button type="button" class="text-action" id="activity-refresh">刷新</button>
+        <button type="button" class="text-action" id="activity-history" hidden>已删除记录</button>
+        <button type="button" class="pill primary" id="activity-use">引用活动</button>
+      </div>
+      <p id="activity-info"></p>
+      <p id="activity-status" role="status" hidden></p>
+    </section>
     <div id="mount" data-source="assets/workbench.txt"><p id="load" role="status">正在打开工作台…</p></div>
+    <dialog class="center-dialog" id="sync-box" aria-labelledby="sync-title">
+      <div class="center-head"><h2 id="sync-title">同步到云端</h2>
+        <button type="button" class="dismiss" id="sync-close" aria-label="关闭同步窗口">×</button></div>
+      <p class="prose">管理员可查看并下载整本 JSON，包括登记名单、历史学期、经费、备注和已记入工作簿的草稿。请确认有权分享，优先使用代号。</p>
+      <p class="fine">只保留此账号最新一份。不会从云端自动恢复，请另存本地原件。仅需发送四项数字可用「提交概要」。</p>
+      <p class="demo-note" data-demo hidden>本地演示只写入此浏览器，请使用示例数据。</p>
+      <div class="sync-summary">
+        <strong id="sync-owner"></strong>
+        <p id="sync-stamp"></p>
+        <p id="sync-state" role="status"></p>
+        <button class="text-action" type="button" id="sync-download" hidden>下载我的云端原件</button>
+      </div>
+      <label class="cloud-check"><input type="checkbox" id="sync-auto">本页自动同步</label>
+      <p class="fine">先手动同步一次，之后停改 2 秒自动上传整本。关闭页面后停用，关闭开关不会删除已同步的快照。</p>
+      <div class="actions"><button type="button" class="pill secondary" id="sync-read">核对云端</button>
+        <button type="button" class="pill primary" id="sync-now">确认同步</button></div>
+    </dialog>
+    <dialog class="center-dialog" id="history-box" aria-labelledby="history-title">
+      <div class="center-head"><h2 id="history-title">已删除活动的登记</h2>
+        <button type="button" class="dismiss" id="history-close" aria-label="关闭记录">×</button></div>
+      <p class="fine">仅展示本地工作簿中的报名与签到。仍可在「学期与场次」调取已标注的历史记录。</p>
+      <div id="history-list"></div>
+    </dialog>
     <dialog class="center-dialog" id="my-box" aria-labelledby="my-heading">
       <div class="center-head">
         <h2 id="my-heading">我的任务</h2>
@@ -68,7 +105,7 @@
     </dialog>
     <dialog id="share-box" aria-labelledby="share-heading">
       <h2 id="share-heading">提交工作簿概要</h2>
-      <p>仅把以下四项合计数交给管理员。确认后将替换上次概要，名单、明细与文件仍留在本机。</p>
+      <p>仅把以下四项合计数交给管理员。确认后将替换上次概要，不会随概要发送名单、明细或文件。</p>
       <dl class="meter">
           <div><dt>报名人次</dt><dd id="registrations">—</dd></div>
           <div><dt>签到人次</dt><dd id="attendance">—</dd></div>

@@ -13,6 +13,9 @@
   <script defer src="assets/account.js"></script>
   <script defer src="assets/awards.js"></script>
   <script defer src="assets/center.js"></script>
+  <link rel="stylesheet" href="assets/cloud.css">
+  <script defer src="assets/cloud.js"></script>
+  <script defer src="assets/cloud-admin.js"></script>
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="admin" class="admin">
@@ -38,6 +41,8 @@
           <p>管理员　<span data-email></span></p>
           <nav class="panels" aria-label="后台功能">
             <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="true">用户管理</button>
+            <button type="button" id="members-tab" aria-controls="members" aria-pressed="false">成员数据</button>
+            <button type="button" id="activities-tab" aria-controls="activities" aria-pressed="false">活动管理</button>
             <button type="button" id="tasks-tab" aria-controls="tasks" aria-pressed="false">任务中心</button>
             <button type="button" id="stats-tab" aria-controls="stats" aria-pressed="false">数据汇总</button>
             <button type="button" id="awards-tab" aria-controls="awards" aria-pressed="false">奖状生成</button>
@@ -66,6 +71,66 @@
           </div>
           <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
         </section>
+        <section id="members" class="cloud-panel" aria-labelledby="members-tab" hidden>
+          <div class="center-head">
+            <div><h2>成员数据</h2><p class="fine">每个账号最近一次同步的工作簿，时间按本机时区显示。请妥善保管明文下载文件。</p></div>
+            <button type="button" id="books-refresh" class="pill secondary">刷新</button>
+          </div>
+          <p id="books-notice" class="notice" role="status" hidden></p>
+          <div class="book-grid">
+            <section class="surface book-index" aria-label="已同步账号">
+              <input id="book-search" type="search" aria-label="搜索成员邮箱" placeholder="搜索成员邮箱" autocomplete="off">
+              <p class="fine" id="books-count"></p>
+              <div id="books-list"></div>
+            </section>
+            <section class="surface" id="book-reader" aria-label="工作簿记录">
+              <p class="center-empty" id="book-empty">选择左侧或上方的成员查看记录。</p>
+              <div id="book-content" hidden>
+                <div class="center-head"><div><h3 id="book-owner"></h3><p class="fine" id="book-time"></p></div>
+                  <button class="text-action" type="button" id="book-download">下载原始 JSON</button></div>
+                <div id="book-metrics"></div>
+                <div class="cloud-filters">
+                  <select id="book-category" aria-label="选择记录分区"></select>
+                  <input id="book-keyword" type="search" aria-label="搜索记录" placeholder="搜索代号、场次或物品" autocomplete="off">
+                </div>
+                <p id="book-note" class="fine"></p>
+                <div id="book-records"></div>
+                <div id="book-pages" class="pager"></div>
+              </div>
+            </section>
+          </div>
+        </section>
+        <section id="activities" class="cloud-panel" aria-labelledby="activities-tab" hidden>
+          <div class="center-head">
+            <div><h2>活动管理</h2><p class="fine">发布给所有已登录账号，可在报名、签到、看板、单场活动、培训和预算中引用。名额按各自工作簿排位。</p></div>
+            <div class="center-tools">
+              <button type="button" id="events-refresh" class="text-action">刷新</button>
+              <button type="button" id="event-new" class="pill primary">发布活动</button>
+            </div>
+          </div>
+          <p class="notice" id="events-notice" role="status" hidden></p>
+          <div id="events-list" class="surface"></div>
+        </section>
+        <dialog id="event-box" class="center-dialog" aria-labelledby="event-heading">
+          <div class="center-head"><h2 id="event-heading">发布活动</h2>
+            <button type="button" class="dismiss" id="event-cancel" aria-label="取消编辑">×</button></div>
+          <form id="event-form" autocomplete="off">
+            <label>活动名称<input id="event-name" required maxlength="40"></label>
+            <label>活动日期<input id="event-day" type="date" min="1000-01-01" max="9999-12-31" required></label>
+            <div class="cloud-fields">
+              <label>开始（北京）<input id="event-starts" type="time" required></label>
+              <label>结束（北京）<input id="event-ends" type="time" required></label>
+            </div>
+            <div class="cloud-fields">
+              <label>场地<input id="event-place" required maxlength="60"></label>
+              <label>名额（人）<input id="event-capacity" type="number" min="1" max="99999" required></label>
+            </div>
+            <label>活动说明（选填）<textarea id="event-description" rows="3" maxlength="2000"></textarea></label>
+            <p id="event-source" class="fine"></p>
+            <p class="notice" id="event-error" role="alert" hidden></p>
+            <div class="actions"><button type="submit" id="event-save" class="pill primary">确认发布</button></div>
+          </form>
+        </dialog>
         <section id="tasks" aria-labelledby="tasks-tab" hidden>
           <div class="center-head">
             <div><h2>任务中心</h2><p class="fine" id="task-count"></p></div>
