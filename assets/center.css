@@ -125,7 +125,8 @@
 @media(max-width:700px){
   .report-block .center-head,.task-filters{align-items:stretch;flex-direction:column}
   .center-head input,.task-filters input,.segments{width:100%}
-  .segments button{padding-inline:4px;flex:1}
+  .segments{flex-wrap:wrap}
+  .segments button{padding-inline:10px;flex:1 1 auto;white-space:nowrap}
   .overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
   .overview div+div{padding-left:0;border:0}
   .overview dt{font-size:13px}
@@ -164,6 +165,22 @@
   .surface{padding-inline:15px}
   #tasks .center-head{align-items:flex-start}
   #tasks .center-tools{flex:none}
+}
+@media(prefers-color-scheme:dark){
+  .surface{background:var(--paper);border-color:var(--edge);box-shadow:0 12px 32px #0006}
+  .segments{background:#182434}
+  .segments button{color:var(--body)}
+  .segments button[aria-pressed=true]{color:var(--link);background:#0c131d;box-shadow:0 2px 6px #0007}
+  .task-state{color:var(--muted);background:#182434}
+  .task-state.active{color:var(--link);background:var(--tint)}
+  .task-state.withdrawn{color:var(--danger);background:var(--pink)}
+  .task-state.waiting{color:var(--amber);background:var(--cream)}
+  .task-state.finished{color:var(--green);background:#0e2c22}
+  .completion progress,.completion progress::-webkit-progress-bar{background:#1e2d40}
+  .completion progress::-webkit-progress-value,.completion progress::-moz-progress-bar{background:var(--link)}
+  .center-dialog textarea{background:#0c131d;color:var(--ink);border-color:var(--field)}
+  .center-dialog .dismiss{background:#1a2636;color:var(--body)}
+  .center-dialog .dismiss:hover{background:var(--tint);color:var(--link)}
 }
 @media(prefers-reduced-motion:reduce){
   #tasks,#stats{animation:none}

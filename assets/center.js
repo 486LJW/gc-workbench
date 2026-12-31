@@ -117,7 +117,14 @@
     }
     const taskPage=pager('task',items=>{
       $('task-list').replaceChildren(...items.map(t=>taskRow(t)));
-      if (!items.length) $('task-list').append(empty(taskRows.length?'没有符合条件的任务。':'还没有任务。点击「发布任务」安排第一项工作。'));
+      if (!items.length) {
+        $('task-list').append(empty(taskRows.length?'没有符合条件的任务。':'还没有任务。点击「发布任务」安排第一项工作。'));
+        if (taskRows.length) {
+          const wrap=make('div','','empty-actions');
+          wrap.append(button('清空筛选',()=>{$('task-query').value='';chooseFilter('all');}));
+          $('task-list').append(wrap);
+        }
+      }
     });
     function drawTasks(reset=false) {
       const q=query('task-query');
@@ -395,6 +402,7 @@
       const version=++listVersion, key=isStats?'stats':'task';
       const action=$(key+'-refresh'), info=key+'-notice';
       action.disabled=true;
+      $(isStats?'stats':'tasks')?.setAttribute('aria-busy','true');
       if (isStats?$('stats-content').hidden:!$('task-list').children.length) notice(info,'正在读取…');
       try {
         const data=await (isStats?api.adminStats():api.taskList());
@@ -415,10 +423,13 @@
           $('task-count').textContent='';
         }
         notice(info,message+'读取失败。'+api.message(e),true);
-      } finally { action.disabled=false; }
+      } finally {
+        action.disabled=false;
+        $(isStats?'stats':'tasks')?.removeAttribute('aria-busy');
+      }
     }
     $('stats-refresh').onclick=$('task-refresh').onclick=()=>refresh();
-    return {refresh,lock(){
+    return {refresh,focusStatus:status=>{chooseFilter(status||'all');return refresh();},lock(){
       listVersion++; progressVersion++; formVersion++;
       $('publish-form').reset();
       $('progress-content').hidden=true;

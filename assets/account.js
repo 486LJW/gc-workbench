@@ -165,6 +165,11 @@ window.Account = (() => {
     if (admin && row.role!=='admin') fail('此账号没有管理权限。','forbidden');
     return row;
   }
+  function localNonSchool(users) {
+    const row = localActor(users);
+    if (row.role==='school') fail('此操作不对学校审批角色开放。','forbidden');
+    return row;
+  }
   function localSchool(users) {
     const row = localActor(users);
     if (row.role!=='school') fail('此操作仅限学校审批角色。','forbidden');
@@ -321,9 +326,13 @@ window.Account = (() => {
   }
   function observe(callback) {
     addEventListener('storage',e=>{
-      if (e.key===eventKey && e.newValue && JSON.parse(e.newValue).id===readSession()?.id) {
-        reset();
-        callback();
+      if (e.key===eventKey && e.newValue) {
+        try {
+          if (JSON.parse(e.newValue).id===readSession()?.id) {
+            reset();
+            callback();
+          }
+        } catch { /* 忽略损坏的跨页事件 */ }
       } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===activitiesKey || e.key===catalogKey || e.key===applicationKey || e.key===serviceKey || e.key?.includes(':workbook:') || e.key===null)) callback();
     });
     addEventListener('pageshow',e=>{ if (e.persisted) callback(); });
@@ -392,7 +401,7 @@ window.Account = (() => {
   async function opened() {
     checkConfig();
     if (!demo) return rpc('gc_open');
-    const users=records(),row=localActor(users),ts=Date.now();
+    const users=records(),row=localNonSchool(users),ts=Date.now();
     // 5 分钟冷却频控，防止脚本刷爆打开次数。
     if (!row.last_opened || ts-Date.parse(row.last_opened)>=300000) {
       row.opens++;
@@ -404,7 +413,7 @@ window.Account = (() => {
     checkConfig();
     // 不信任客户端数字：由服务端从真实报名/签到/借用/申请聚合。
     if (!demo) return rpc('gc_share',{p_registrations:0,p_attendance:0,p_trainings:0,p_equipment:0});
-    const users=records(),row=localActor(users);
+    const users=records(),row=localNonSchool(users);
     row.summary=realSummary(row.id);row.shared_at=now();
     write(users);
   }
@@ -452,7 +461,7 @@ window.Account = (() => {
     const actor=demo?localActor(data,true):null;
     title=String(title??'').trim();
     description=String(description??'').trim();
-    if (!title || !description || title.length>80 || description.length>2000 ||
+    if (!title || !description || title.length>80 || description.length>2000 || hasInvisible(title+description) ||
         !due_at || !Number.isFinite(Date.parse(due_at))) taskError('GC_TASK_INPUT');
     if (!Array.isArray(users) || !['all','selected'].includes(scope) ||
         (scope==='all')!==!users.length || new Set(users).size!==users.length) taskError('GC_TASK_TARGETS');
@@ -497,7 +506,7 @@ window.Account = (() => {
   async function myTasks() {
     checkConfig();
     if (!demo) return rpc('gc_my_tasks');
-    const actor=localActor(records()), at=now();
+    const actor=localNonSchool(records()), at=now();
     return localTasks().filter(t=>t.targets.includes(actor.id) && state(t,at)==='active').map(t=>{
       const {id,title,description,created_at,due_at}=t;
       const s=t.submissions.find(x=>x.user_id===actor.id);
@@ -507,10 +516,10 @@ window.Account = (() => {
   async function submitTask(id,note='') {
     checkConfig();
     note=String(note??'').trim();
-    if (note.length>1000) taskError('GC_TASK_NOTE');
+    if (note.length>1000 || hasInvisible(note)) taskError('GC_TASK_NOTE');
     if (!demo) return rpc('gc_submit_task',{p_task:id,p_note:note});
     return localChange(()=>{
-      const actor=localActor(records()), tasks=localTasks(), t=findTask(tasks,id), stamp=now();
+      const actor=localNonSchool(records()), tasks=localTasks(), t=findTask(tasks,id), stamp=now();
       if (state(t,stamp)!=='active' || !t.targets.includes(actor.id)) taskError('GC_TASK_CLOSED');
       if (t.submissions.some(s=>s.user_id===actor.id)) taskError('GC_TASK_DONE');
       t.submissions.push({user_id:actor.id,submitted_at:stamp,note});
@@ -581,12 +590,12 @@ window.Account = (() => {
     let doc;
     try {doc=JSON.parse(workbook);} catch {taskError('GC_BOOK_INPUT');}
     if (doc?.format!=='gongchuang-desk/1' || !doc.data || typeof doc.data!=='object' ||
-        Array.isArray(doc.data) || !Number.isInteger(doc.check) ||
+        Array.isArray(doc.data) || !Number.isInteger(doc.check) || doc.check<0 ||
         !Object.values(doc.data).every(v=>typeof v==='string')) taskError('GC_BOOK_INPUT');
     if (!demo) return rpc('gc_sync_workbook',{p_workbook:workbook,p_expected:expected});
-    const owner=localActor(records()).id;
+    const owner=localNonSchool(records()).id;
     return localChange(()=>{
-      const id=localActor(records()).id;
+      const id=localNonSchool(records()).id;
       if (id!==owner) fail('登录状态已变化。','login');
       const prior=localBook(id)?.synced_at ?? null;
       if (prior!==expected) taskError('GC_BOOK_CONFLICT');
@@ -598,7 +607,7 @@ window.Account = (() => {
   async function myWorkbook() {
     checkConfig();
     if (!demo) return rpc('gc_my_workbook');
-    return localBook(localActor(records()).id);
+    return localBook(localNonSchool(records()).id);
   }
   async function adminWorkbooks() {
     checkConfig();
@@ -620,7 +629,7 @@ window.Account = (() => {
   async function activities() {
     checkConfig();
     if (!demo) return rpc('gc_activities_list');
-    localActor(records());
+    localNonSchool(records());
     return localActivities().sort((a,b)=>(a.day+a.starts+a.id).localeCompare(b.day+b.starts+b.id));
   }
   async function saveActivity({id=null,revision=0,name,day,starts,ends,place,capacity,description=''}) {
@@ -924,9 +933,9 @@ window.Account = (() => {
   const service=()=>JSON.parse(localStorage.getItem(serviceKey)||'{"events":[],"resources":[],"notices":[]}');
   const beijing=()=>new Date(Date.now()+28800000).toISOString().slice(0,16);
   function serviceChange(admin,fn) {
-    const owner=localActor(records(),admin).id;
+    const owner=(admin?localActor(records(),true):localNonSchool(records())).id;
     return localChange(()=>{
-      const id=localActor(records(),admin).id;
+      const id=(admin?localActor(records(),true):localNonSchool(records())).id;
       if (id!==owner) fail('登录状态已变化。','login');
       const data=service();
       fn(data,id);
@@ -963,7 +972,7 @@ window.Account = (() => {
   async function myParticipation() {
     checkConfig();
     if (!demo) return rpc('gc_my_participation');
-    const actor=localActor(records());
+    const actor=localNonSchool(records());
     return participation(service(),actor.id);
   }
   async function adminParticipation(opts={}) {
@@ -1061,7 +1070,7 @@ window.Account = (() => {
     const vKind=kind==null||kind===''?null:String(kind).trim().toLowerCase();
     if (vKind!==null&&!['booking','loan'].includes(vKind)) taskError('GC_CATALOG_INPUT');
     if (!demo) return rpc('gc_resource_catalog_list',vKind?{p_kind:vKind}:{});
-    const actor=localActor(records()), isMgr=actor.role==='admin', localNow=beijing(), uses=service().resources;
+    const actor=localNonSchool(records()), isMgr=actor.role==='admin', localNow=beijing(), uses=service().resources;
     return localCatalog()
       .filter(c=>(!vKind||c.kind===vKind)&&(isMgr||c.enabled))
       .map(c=>({...c,active_count:uses.filter(r=>normKey(r.asset)===normKey(c.asset)&&!r.closed_at&&(r.kind==='loan'||r.ends>localNow)).length}))

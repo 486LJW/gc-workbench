@@ -359,20 +359,25 @@
               services=Participation.admin(verify);
               center=setupTaskCenter(verify);
               applications=window.ApplyCenter.admin(verify,actor);
-              const selectPanel=id=>{
+              const selectPanel=(id,opts={})=>{
                 if (!allPanels.includes(id)) id='overview';
                 for (const key of allPanels) {
                   $(key).hidden=key!==id;
                   $(key+'-tab').setAttribute('aria-pressed',String(key===id));
                 }
+                $(id+'-tab')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
                 if (id!=='accounts') say();
                 if (!$('protected').hidden) {
                   history.replaceState(null,'',location.pathname+'#'+id);
                   cloud?.select(id);
-                  services.refresh();
-                  applications.refresh();
+                  if (opts.serviceKind) services.focusKind(opts.serviceKind);
+                  else services.refresh();
+                  if (opts.reviewStatus || opts.reviewSchoolStatus) {
+                    applications.focusFilter({status:opts.reviewStatus,schoolStatus:opts.reviewSchoolStatus});
+                  } else applications.refresh();
                   document.title=$(id+'-tab').firstChild?.textContent+' · 管理中心 · 工创工作台';
-                  if (id==='tasks'||id==='stats') center.refresh();
+                  if (id==='tasks'&&opts.taskStatus) center.focusStatus(opts.taskStatus);
+                  else if (id==='tasks'||id==='stats') center.refresh();
                   else if (id==='accounts') $('refresh').onclick?.();
                 }
               };
@@ -619,6 +624,31 @@
     });
     $('query').oninput=$('state').onchange=draw;
     if ($('role-filter')) $('role-filter').onchange=draw;
+    if ($('accounts-export')) $('accounts-export').onclick=()=>{
+      const q=$('query').value.toLowerCase().trim(),state=$('state').value,roleVal=$('role-filter')?.value||'all';
+      const filtered=rows.filter(row=>row.email.toLowerCase().includes(q) &&
+        (state==='all' || row.enabled===(state==='active')) &&
+        (roleVal==='all' || row.role===roleVal));
+      if (!filtered.length) return say('当前筛选下没有可导出的账号记录。',true);
+      const quote=v=>{
+        const raw=String(v??'');
+        return '"'+(/^[\s\uFEFF]*[=+\-@|]|^[\uFEFF]*[\t\r]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
+      };
+      const line=vals=>vals.map(quote).join(',');
+      const header=['邮箱','角色','状态','注册日期','打开次数','最近打开工作台','报名','签到','培训','设备'];
+      const csv=[line(header),...filtered.map(r=>line([
+        r.email,r.role==='admin'?'管理员':r.role==='school'?'学校审批人':'普通用户',
+        r.enabled?'已启用':'已停用',format(r.created_at,false),r.opens,format(r.last_opened),
+        r.summary?r.summary.registrations:'—',r.summary?r.summary.attendance:'—',
+        r.summary?r.summary.trainings:'—',r.summary?r.summary.equipment:'—'
+      ]))].join('\r\n');
+      const a=document.createElement('a');
+      a.download='工创账号列表-'+new Date(Date.now()+28800000).toISOString().slice(0,10)+'.csv';
+      a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      say('已导出当前筛选条件下的 '+filtered.length+' 条账号记录 CSV。');
+    };
     refresh.onclick=async()=>{
       if (refresh.disabled) return;
       refresh.disabled=true;

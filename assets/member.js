@@ -62,10 +62,10 @@ window.MemberDesk=(()=>{
     const lobby=$('lobby'),stage=$('stage'),track=$('mode-track'),tabs=$('mode-tabs'),dots=$('mode-dots');
     const box=$('member-box'),content=$('member-content'),book=desk.GC;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    const buttons=new Map(),captions=new Map(),positions=[0,0,0,0],labels=new Map();
+    const buttons=new Map(),captions=new Map(),badges=new Map(),positions=[0,0,0,0],labels=new Map();
     let mode=0,active='',tool='',start=null,blockClick=false,locked=false,busy=false,version=0;
     let events=[],data={events:[],resources:[],notices:[]},catalog=[],signature='',catalogSig='',loaded=false;
-    let trail=[],eventFilter='all',eventQuery='',recordFilter='all',faqQuery='',formDirty=false;
+    let trail=[],eventFilter='all',eventQuery='',recordFilter='all',newsFilter='all',faqQuery='',formDirty=false;
     const msg=(text='',bad=false,id='member-notice')=>{
       const area=$(id);
       area.hidden=!text;area.textContent=text;area.classList.toggle('bad',bad);
@@ -87,7 +87,10 @@ window.MemberDesk=(()=>{
         const node=button('',()=>open(key),'launch-card');
         node.dataset.tile=key;node.title=desc;
         const face=el('span','','face'),caption=el('span','','caption'),hint=el('small',desc);
+        const badgeNode=el('span','','card-badge');
+        badgeNode.hidden=true;badgeNode.setAttribute('aria-hidden','true');
         face.innerHTML=icon(i*4+j);
+        face.append(badgeNode);
         node.style.setProperty('--light',light);node.style.setProperty('--tone',tone);
         caption.append(el('b',label),hint);node.append(face,caption);
         node.onfocus=()=>{if (mode===i) highlight(j);};
@@ -95,7 +98,7 @@ window.MemberDesk=(()=>{
         node.onkeydown=e=>{
           if (e.key==='Enter') {e.preventDefault();node.click();}
         };
-        page.append(node);buttons.set(key,node);captions.set(key,hint);labels.set(key,label);
+        page.append(node);buttons.set(key,node);captions.set(key,hint);badges.set(key,badgeNode);labels.set(key,label);
       }
       track.append(page);pages.push(page);
     }
@@ -243,6 +246,20 @@ window.MemberDesk=(()=>{
         captions.get(id).textContent=text;
         captions.get(id).classList.toggle('overdue-note',id==='borrow'&&overdue>0);
       }
+      const badgeMap={
+        missions:pending.length?[pending.length>99?'99+':String(pending.length),false]:null,
+        requests:requests?[String(requests),false]:null,
+        news:data.notices.length?[String(data.notices.length),false]:null,
+        borrow:overdue?['逾期 '+overdue,true]:null
+      };
+      for (const [id,bNode] of badges) {
+        const spec=badgeMap[id];
+        bNode.hidden=!spec;
+        if (spec) {
+          bNode.textContent=spec[0];
+          bNode.classList.toggle('warn',spec[1]);
+        }
+      }
       const rows=[['下一场',next?next.day.slice(5)+' '+next.starts+' · '+next.name:'暂无日程',false],
         ['待归还',overdue?loans+' 笔借用（含 '+overdue+' 逾期）':loans?loans+' 笔仪器借用':'暂无借用',overdue>0],
         ['待完成',pending.length?pending.length+' 项任务':'暂无任务',false]];
@@ -339,31 +356,11 @@ window.MemberDesk=(()=>{
         const nameInput=el('input');nameInput.id='use-name';nameInput.type='hidden';
         form.append(nameInput);
         const selectedItem=()=>list.find(c=>c.asset===sel.value)||list[0];
-        const paintRule=()=>{
-          const c=selectedItem();
-          if (!c) return;
-          nameInput.value=c.name;
-          const lines=take
-            ?['编号：'+c.asset+' · 名称：'+c.name,
-              '可借数量：共 '+c.quantity+' 件（当前在借 '+(c.active_count||0)+' 件） · 单次最长 '+c.max_days+' 天']
-            :['编号：'+c.asset+' · 名称：'+c.name,
-              '可预约时段：'+(c.available_start==='00:00'&&c.available_end==='23:59'?'全天（00:00–23:59）':c.available_start+'–'+c.available_end)+'（北京） · 单次最长 '+c.max_hours+' 小时'];
-          if (c.rules) lines.push('使用规则：'+c.rules);
-          ruleBox.textContent=lines.join('\n');
-        };
-        sel.onchange=()=>{paintRule();formDirty=true;msg();};
-        paintRule();
         const first=selectedItem();
         const endDefault=addMinutes(startDefault,take?Math.min(1440,(first?.max_days||7)*1440):Math.min(60,(first?.max_hours||8)*60));
-        for (const [k,name,type] of [['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
-          const label=el('label',name),input=el('input');
-          input.id='use-'+k;input.type=type;input.required=true;
-          if (k==='starts') input.value=startDefault;
-          if (k==='ends') input.value=endDefault;
-          label.append(input);form.append(label);
-        }
         const presets=el('div','','duration-chips');
         presets.append(el('span','快捷时长：','fine'));
+        const chipNodes=[];
         for (const [mins,text] of (take?[[120,'+2 小时'],[1440,'+1 天'],[4320,'+3 天']]:[[60,'+1 小时'],[120,'+2 小时'],[240,'+4 小时']])) {
           const p=button(text,()=>{
             const s=$('use-starts').value||now();
@@ -372,8 +369,38 @@ window.MemberDesk=(()=>{
             formDirty=true;msg();
           },'duration-chip');
           p.dataset.minutes=String(mins);
+          chipNodes.push([mins,p]);
           presets.append(p);
         }
+        const paintRule=()=>{
+          const c=selectedItem();
+          if (!c) return;
+          nameInput.value=c.name;
+          const remaining=take?Math.max(0,c.quantity-(c.active_count||0)):1;
+          const lines=take
+            ?['编号：'+c.asset+' · 名称：'+c.name,
+              '可借数量：共 '+c.quantity+' 件（当前在借 '+(c.active_count||0)+' 件，余量 '+remaining+' 件） · 单次最长 '+c.max_days+' 天']
+            :['编号：'+c.asset+' · 名称：'+c.name,
+              '可预约时段：'+(c.available_start==='00:00'&&c.available_end==='23:59'?'全天（00:00–23:59）':c.available_start+'–'+c.available_end)+'（北京） · 单次最长 '+c.max_hours+' 小时'];
+          if (take && remaining===0) lines.push('提示：当前可借余量为 0，请等待他人归还后再借用或联系负责人。');
+          if (c.rules) lines.push('使用规则：'+c.rules);
+          ruleBox.textContent=lines.join('\n');
+          const limitMins=take?Math.min(7,c.max_days||7)*1440:Math.min(8,c.max_hours||8)*60;
+          for (const [mins,btn] of chipNodes) {
+            const over=mins>limitMins;
+            btn.disabled=over;
+            btn.title=over?'超过该条目单次时长上限':'';
+          }
+        };
+        sel.onchange=()=>{paintRule();formDirty=true;msg();};
+        for (const [k,name,type] of [['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
+          const label=el('label',name),input=el('input');
+          input.id='use-'+k;input.type=type;input.required=true;
+          if (k==='starts') input.value=startDefault;
+          if (k==='ends') input.value=endDefault;
+          label.append(input);form.append(label);
+        }
+        paintRule();
         form.append(presets);
         form.oninput=()=>{formDirty=true;};
         const submit=el('button',take?'登记借用':'确认预约','pill primary');
@@ -511,6 +538,9 @@ window.MemberDesk=(()=>{
               (!kw||(a.name+' '+a.place+' '+a.description).toLowerCase().includes(kw)));
           }
           eventList(shownEvents,base.length?'当前筛选下没有匹配的活动。':lessons?'暂时没有新培训，可以先下载学习单。':'暂时没有新活动。');
+          if (!lessons && base.length && !shownEvents.length) {
+            content.append(button('清空筛选',()=>{eventFilter='all';eventQuery='';draw();},'text-action'));
+          }
         }
       } else if (active==='reserve'||active==='borrow') resourceForm(active==='reserve'?'booking':'loan');
       else if (active==='records') {
@@ -518,19 +548,46 @@ window.MemberDesk=(()=>{
       } else if (active==='news') {
         const upcomingEvents=events.filter(a=>a.day>=today());
         const reviewed=applications.rows().filter(r=>r.reviewed_at);
-        if (!data.notices.length&&!upcomingEvents.length&&!reviewed.length)
+        const totalNews=data.notices.length+upcomingEvents.length+reviewed.length;
+        if (totalNews) {
+          content.append(pillBar([
+            ['all','全部（'+totalNews+'）'],
+            ['notice','中心公告（'+data.notices.length+'）'],
+            ['approval','审批进度（'+reviewed.length+'）'],
+            ['activity','近期活动（'+upcomingEvents.length+'）']
+          ],newsFilter,v=>{newsFilter=v;draw();},'按消息类型筛选'));
+        }
+        const showNotices=newsFilter==='all'||newsFilter==='notice';
+        const showApprovals=newsFilter==='all'||newsFilter==='approval';
+        const showActivities=newsFilter==='all'||newsFilter==='activity';
+        let shownAny=false;
+        if (!totalNews) {
           content.append(el('p','暂时没有新公告、近期活动或审批动态。','empty-line'));
-        else if (!data.notices.length) tip('暂无中心公告，以下为近期活动与审批动态。');
-        for (const n of data.notices) content.append(card('中心公告',stamp(n.posted_at),n.body,'中心公告'));
-        for (const a of upcomingEvents) content.append(card(a.name,CloudView.brief(a),a.description,training(a)?'培训':'活动'));
-        for (const r of reviewed) {
-          const schoolBadge=r.school_status==='approved'?'学校已通过':r.school_status==='rejected'?'学校已驳回':r.school_status==='pending'?'待学校审批':(r.status==='approved'?'已通过':'已驳回');
-          const detailLines=[
-            r.opinion?'社团意见：'+r.opinion:'',
-            r.school_status==='pending'?'已上报学校审批'+(r.school_submit_note?'：'+r.school_submit_note:''):'',
-            r.school_reviewed_at?'学校审批（'+r.school_reviewer_email+'）：'+(r.school_opinion||'未填写意见'):''
-          ].filter(Boolean).join('\n');
-          content.append(card(r.fields.name||r.fields.place,stamp(r.school_reviewed_at||r.school_submitted_at||r.reviewed_at),detailLines,schoolBadge));
+        } else if (newsFilter==='all' && !data.notices.length) {
+          tip('暂无中心公告，以下为近期活动与审批动态。');
+        }
+        if (showNotices) {
+          for (const n of data.notices) { shownAny=true; content.append(card('中心公告',stamp(n.posted_at),n.body,'中心公告')); }
+        }
+        if (showApprovals) {
+          for (const r of reviewed) {
+            shownAny=true;
+            const schoolBadge=r.school_status==='approved'?'学校已通过':r.school_status==='rejected'?'学校已驳回':r.school_status==='pending'?'待学校审批':(r.status==='approved'?'已通过':'已驳回');
+            const detailLines=[
+              r.opinion?'社团意见：'+r.opinion:'',
+              r.school_status==='pending'?'已上报学校审批'+(r.school_submit_note?'：'+r.school_submit_note:''):'',
+              r.school_reviewed_at?'学校审批（'+r.school_reviewer_email+'）：'+(r.school_opinion||'未填写意见'):''
+            ].filter(Boolean).join('\n');
+            const node=card(r.fields.name||r.fields.place,stamp(r.school_reviewed_at||r.school_submitted_at||r.reviewed_at),detailLines,schoolBadge);
+            node.append(button('查看审批与报批单 ›',()=>open('requests',node)));
+            content.append(node);
+          }
+        }
+        if (showActivities) {
+          for (const a of upcomingEvents) { shownAny=true; content.append(card(a.name,CloudView.brief(a),a.description,training(a)?'培训':'活动')); }
+        }
+        if (totalNews && !shownAny) {
+          content.append(el('p','该分类下暂时没有消息。','empty-line'));
         }
         content.append(action('查看日程','scheduleme'),action('查看申请','requests'));
       } else if (active==='growth') {

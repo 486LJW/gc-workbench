@@ -38,6 +38,15 @@
   .approval-trace{margin-top:14px;padding:12px 14px;border-radius:14px;background:#f5f7fa;border:1px solid var(--edge)}
   .approval-trace h4{font-size:14px;margin:0 0 6px;color:var(--ink)}
   .approval-trace p{margin:4px 0}
+  .approval-stepper{list-style:none;margin:0 0 14px;padding:12px 14px;display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;border-radius:14px;background:#f5f7fa;border:1px solid var(--edge);font-size:13px;font-weight:600}
+  .approval-stepper li{display:inline-flex;align-items:center;gap:7px;color:var(--muted)}
+  .approval-stepper .step-dot{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:12px;background:#dce3ed;color:#334155;flex:none}
+  .approval-stepper li.step-done{color:var(--green)}
+  .approval-stepper li.step-done .step-dot{background:#def7ed;color:var(--green)}
+  .approval-stepper li.step-now{color:var(--link)}
+  .approval-stepper li.step-now .step-dot{background:var(--tint);color:var(--link)}
+  .approval-stepper li.step-bad{color:var(--danger)}
+  .approval-stepper li.step-bad .step-dot{background:var(--pink);color:var(--danger)}
   .status-chip.school-pending{color:#0b4a99;background:#e1efff}
   #approval-print-sheet{display:none}
   .review-all{font-size:14px;gap:8px;cursor:pointer;min-height:42px}
@@ -81,8 +90,6 @@
   }
   @media (max-width:840px){
     .review-row{gap:6px}
-    .admin-nav-bar .panels{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:0}
-    .admin-nav-bar .panels button{min-height:42px}
     #apply-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
     #review-count{margin-left:4px;font-size:11px}
   }
@@ -118,5 +125,24 @@
     #approvals .request-toolbar .pill{font-size:13px;padding-inline:10px;flex:1 1 110px}
     #review-selected{font-size:12px}
     #apply-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media (prefers-color-scheme:dark){
+    .request-detail dl,.approval-trace,.approval-stepper{background:#141e2c;border-color:var(--edge)}
+    .approval-stepper .step-dot{background:#233348;color:#cbd5e1}
+    .approval-stepper li.step-done .step-dot{background:#0e2c22;color:var(--green)}
+    .approval-stepper li.step-now .step-dot{background:var(--tint);color:var(--link)}
+    .approval-stepper li.step-bad .step-dot{background:var(--pink);color:var(--danger)}
+    .sheet :is(select,input,textarea),.review-filters :is(input,select){background-color:#0c131d;border-color:var(--field);color:var(--ink)}
+    #review-list,#apply-list{background:var(--paper);border-color:var(--edge)}
+    #apply-list:has(.center-empty){background:#141e2c}
+    .status-chip{background:#1d2a3b;color:#cbd5e1}
+    .status-chip.pending{color:var(--amber);background:var(--cream)}
+    .status-chip.approved{color:var(--green);background:#0e2c22}
+    .status-chip.rejected,.merge-warning{color:var(--danger);background:var(--pink)}
+    .status-chip.school-pending{color:#8ac2ff;background:#132a47}
+    .apply-stats{background:#122136}
+    #apply-stats dt{color:#9eb3c8}
+    #member-history{background:#141e2c}
+    #apply-filter{background-color:#182434;color:var(--ink)}
   }
 }

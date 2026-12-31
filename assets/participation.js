@@ -128,7 +128,19 @@ window.Participation=(()=>{
         }
         list.append(node);
       }
-      if (!list.children.length) list.append(el('p',find.value.trim()||kindFilter!=='all'?'没有匹配的记录。':'尚无成员报名或设备记录。','fine'));
+      if (!list.children.length) {
+        const filtered=!!(find.value.trim()||kindFilter!=='all');
+        list.append(el('p',filtered?'没有匹配的记录。':'尚无成员报名或设备记录。','center-empty'));
+        if (filtered) {
+          const resetWrap=el('div','','empty-actions');
+          resetWrap.append(button('清空筛选',()=>{
+            find.value='';kindFilter='all';page=0;
+            for (const other of filterButtons) other.setAttribute('aria-pressed',String(other.dataset.serviceKind==='all'));
+            refresh(true);
+          }));
+          list.append(resetWrap);
+        }
+      }
       if (pages) {
         pages.replaceChildren();
         const maxFiltered=Math.max(totals.filtered_events??data.events.length,totals.filtered_resources??data.resources.length);
@@ -153,6 +165,7 @@ window.Participation=(()=>{
       const visiblePanel=!panel.hidden || (noticesPanel && !noticesPanel.hidden);
       if (locked||(!visiblePanel&&!force)||$('protected').hidden) return;
       const version=++ticket;
+      list.setAttribute('aria-busy','true');
       try {
         const [rows,users]=await Promise.all([
           api.adminParticipation({kind:kindFilter,query:find.value.trim(),limit:pageSize,offset:page*pageSize}),
@@ -169,6 +182,16 @@ window.Participation=(()=>{
         if (!rows.notices.length) posts.append(el('p','当前没有在线公告。发布后将立即推送到成员工作台顶栏与通知公告页。','center-empty'));
         if (msg.classList.contains('bad')) show();
       } catch(e) {if (version===ticket) error(e);}
+      finally { if (version===ticket) list.removeAttribute('aria-busy'); }
+    }
+    function focusKind(kind='all') {
+      kindFilter=kind;
+      page=0;
+      find.value='';
+      for (const other of filterButtons) other.setAttribute('aria-pressed',String(other.dataset.serviceKind===kindFilter));
+      const run=refresh(true);
+      if (kind!=='all') $('service-admin')?.scrollIntoView({block:'start'});
+      return run;
     }
     async function change(id) {
       if (busy||locked) return;
@@ -188,7 +211,7 @@ window.Participation=(()=>{
     if ($('notices-refresh')) $('notices-refresh').onclick=()=>refresh(true);
     $('events-refresh').addEventListener('click',()=>refresh());
     watch(()=>refresh());
-    return {refresh,lock(){
+    return {refresh,focusKind,lock(){
       locked=true;++ticket;clearTimeout(queryTimer);data=people=null;kindFilter='all';page=0;
       for (const b of filterButtons) b.setAttribute('aria-pressed',String(b.dataset.serviceKind==='all'));
       if (summaryLine) summaryLine.textContent='';

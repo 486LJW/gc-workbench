@@ -178,7 +178,7 @@ function setupCloudAdmin(verify,applications,selectPanel) {
   const bjToday=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
   const csvQuote=v=>{
     const raw=String(v??'');
-    return '"'+(/^[\s\uFEFF]*[=+\-@]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
+    return '"'+(/^[\s\uFEFF]*[=+\-@|]|^[\uFEFF]*[\t\r]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
   };
   function downloadCSV(filename,header,rows) {
     const line=vals=>vals.map(csvQuote).join(',');
@@ -220,6 +220,58 @@ function setupCloudAdmin(verify,applications,selectPanel) {
     $('ov-catalog-info').textContent='已下发目录 '+d.catalog_enabled+' / '+d.catalog_total+' 项 · 在借 '+d.active_loans+' 笔';
     $('ov-members-total').textContent=String(d.members_total);
     $('ov-sync-info').textContent='已启用 '+d.members_enabled+' 人 · 已同步工作簿 '+d.synced_workbooks+' 份';
+    const kpiCards=document.querySelectorAll('#overview-kpis .kpi-card');
+    if (kpiCards[0]) kpiCards[0].classList.toggle('kpi-urgent',d.pending_approvals>0);
+    if (kpiCards[2]) kpiCards[2].classList.toggle('kpi-urgent',d.overdue_loans>0);
+
+    const todoBox=$('overview-todo');
+    if (todoBox) {
+      todoBox.replaceChildren();
+      const today=bjToday();
+      const todayActs=(d.recent_activities||[]).filter(a=>a.day===today);
+      const todos=[];
+      if (d.overdue_loans>0) todos.push({
+        level:'urgent',badge:'优先处理',title:'逾期未还仪器 '+d.overdue_loans+' 笔',
+        desc:'查看逾期名单，联系借用人归还或强制释放资产占用。',
+        cta:'去处理逾期 ›',fn:()=>selectPanel?.('activities',{serviceKind:'overdue'})
+      });
+      if (d.pending_approvals>0) todos.push({
+        level:'urgent',badge:'待社团审批',title:'待社团审批申请 '+d.pending_approvals+' 项',
+        desc:'核对成员提交的设备、物资、场地、经费或活动立项申请。',
+        cta:'去审批 ›',fn:()=>selectPanel?.('approvals',{reviewStatus:'pending'})
+      });
+      if (d.school_pending_approvals>0) todos.push({
+        level:'info',badge:'学校审批中',title:'已上报待学校审批 '+d.school_pending_approvals+' 项',
+        desc:'跟进已上报学校的审批进度，需要时导出或打印报批单。',
+        cta:'查看进度 ›',fn:()=>selectPanel?.('approvals',{reviewSchoolStatus:'pending'})
+      });
+      if (todayActs.length>0) todos.push({
+        level:'info',badge:'今日活动',title:'今日安排 '+todayActs.length+' 场活动（'+todayActs.map(a=>a.name).slice(0,2).join('、')+(todayActs.length>2?' 等':'')+'）',
+        desc:'核对现场报名与签到进度（共已报名 '+todayActs.reduce((s,a)=>s+(a.enrolled_count||0),0)+' 人）。',
+        cta:'查看活动 ›',fn:()=>selectPanel?.('activities')
+      });
+      if (d.pending_task_submissions>0) todos.push({
+        level:'normal',badge:'任务跟进',title:'进行中任务 '+d.active_tasks+' 项 · 待提交 '+d.pending_task_submissions+' 人次',
+        desc:'查看各任务提交进度并提醒尚未提交的成员。',
+        cta:'看完成率 ›',fn:()=>selectPanel?.('tasks',{taskStatus:'active'})
+      });
+      if ($('ov-todo-sub')) $('ov-todo-sub').textContent=todos.length
+        ?'当前共有 '+todos.length+' 类待跟进事项，点击直达对应筛选视图'
+        :'今日暂无紧急待办，所有审批、任务与借还状态良好';
+      for (const item of todos) {
+        const row=action('',item.fn,'todo-item todo-'+item.level);
+        const body=el('div','','todo-copy');
+        const head=el('div','','todo-head');
+        head.append(el('span',item.badge,'task-state '+(item.level==='urgent'?'withdrawn':item.level==='info'?'active':'waiting')),el('strong',item.title));
+        body.append(head,el('p',item.desc,'fine'));
+        row.append(body,el('span',item.cta,'todo-cta'));
+        todoBox.append(row);
+      }
+      if (!todos.length) {
+        const calm=el('p','今日暂无紧急待办 · 审批、逾期借还与任务均已清零。','todo-clear');
+        todoBox.append(calm);
+      }
+    }
 
     const feedBox=$('overview-feed');
     feedBox.replaceChildren();
@@ -326,6 +378,15 @@ function setupCloudAdmin(verify,applications,selectPanel) {
       list.append(b);
     }
     if (!matches.length) list.append(el('p',accounts.length?'没有匹配账号。':'还没有成员。成员注册后会显示在这里。','center-empty'));
+    const resetWrap=$('books-reset-wrap');
+    if (resetWrap) {
+      resetWrap.replaceChildren();
+      const showReset=!matches.length && accounts.length && (query || filterVal!=='all');
+      resetWrap.hidden=!showReset;
+      if (showReset) {
+        resetWrap.append(action('清空筛选',()=>{$('book-search').value='';if ($('book-filter')) $('book-filter').value='all';roster();}));
+      }
+    }
   }
   function buildMemberRealRows(data) {
     const items=[];
@@ -636,7 +697,19 @@ function setupCloudAdmin(verify,applications,selectPanel) {
       buttons.append(action('编辑',()=>edit(row)),del);
       card.append(info,buttons);list.append(card);
     }
-    if (!rows.length) list.append(el('p',activityRows.length?'没有匹配的活动，请调整筛选条件。':'还没有活动。点击「发布活动」后，成员的工作台会自动接收。','center-empty'));
+    if (!rows.length) {
+      list.append(el('p',activityRows.length?'没有匹配的活动，请调整筛选条件。':'还没有活动。点击「发布活动」后，成员的工作台会自动接收。','center-empty'));
+      if (activityRows.length) {
+        const resetWrap=el('div','','empty-actions');
+        resetWrap.append(action('清空筛选',()=>{
+          activityFilter='all';
+          if ($('events-query')) $('events-query').value='';
+          for (const o of document.querySelectorAll('[data-ev-filter]')) o.setAttribute('aria-pressed',String(o.dataset.evFilter==='all'));
+          drawActivities();
+        }));
+        list.append(resetWrap);
+      }
+    }
   }
   for (const b of document.querySelectorAll('[data-ev-filter]')) {
     b.onclick=()=>{
@@ -724,7 +797,19 @@ function setupCloudAdmin(verify,applications,selectPanel) {
       card.append(pick,info,buttons);
       list.append(card);
     }
-    if (!shown.length) list.append(el('p',catalogRows.length?'没有匹配的目录条目，请调整筛选条件。':'还没有已发布的设备或仪器。点击上方「发布可预约设备」或「发布可借仪器」即可下发至成员端。','center-empty'));
+    if (!shown.length) {
+      list.append(el('p',catalogRows.length?'没有匹配的目录条目，请调整筛选条件。':'还没有已发布的设备或仪器。点击上方「发布可预约设备」或「发布可借仪器」即可下发至成员端。','center-empty'));
+      if (catalogRows.length) {
+        const resetWrap=el('div','','empty-actions');
+        resetWrap.append(action('清空筛选',()=>{
+          catalogFilter='all';
+          if ($('cat-query')) $('cat-query').value='';
+          for (const o of document.querySelectorAll('[data-cat-filter]')) o.setAttribute('aria-pressed',String(o.dataset.catFilter==='all'));
+          drawCatalog();
+        }));
+        list.append(resetWrap);
+      }
+    }
     updateCatalogSelection(shown);
   }
   function openCatalogModal(kind,row=null) {
@@ -834,8 +919,9 @@ function setupCloudAdmin(verify,applications,selectPanel) {
     const ticket=++version;
     const typeMap={overview:'overview',members:'books',activities:'events',catalog:'cat'};
     const type=typeMap[active];
-    const button=$(type+'-refresh'), box=type+'-notice';
+    const button=$(type+'-refresh'), box=type+'-notice', panelNode=$(active);
     if (button) button.disabled=true;
+    if (panelNode && !background) panelNode.setAttribute('aria-busy','true');
     if (!background) say(box);
     try {
       if (active==='overview') {
@@ -868,7 +954,12 @@ function setupCloudAdmin(verify,applications,selectPanel) {
       }
       if (message || $(box)?.classList.contains('bad')) say(box,message);
     } catch (e) { if (ticket===version) {if (!background && active==='members') clearBook(); problem(box,e);} }
-    finally { if (ticket===version && button) button.disabled=false; }
+    finally {
+      if (ticket===version) {
+        if (button) button.disabled=false;
+        if (panelNode) panelNode.removeAttribute('aria-busy');
+      }
+    }
   }
   $('events-refresh').onclick=$('books-refresh').onclick=()=>load();
   function updateLive() {

@@ -24,6 +24,7 @@
   <script defer src="assets/site.js"></script>
 </head>
 <body data-page="admin" class="admin">
+  <a class="skip" href="#admin-main">跳到主要内容</a>
   <noscript>请启用 JavaScript 以验证登录状态。</noscript>
   <section id="checkpoint" class="checkpoint">
     <a class="logo" href="index.html"><img src="assets/mark.svg" alt="" width="34" height="34">工创中心</a>
@@ -42,7 +43,7 @@
         </div>
       </div>
     </header>
-    <main class="manager">
+    <main class="manager" id="admin-main">
       <div class="manager-intro dark">
         <div class="lights" aria-hidden="true"></div>
         <div class="wrap">
@@ -107,6 +108,15 @@
               <small id="ov-sync-info">已同步工作簿 0 份</small>
             </button>
           </div>
+          <section class="surface overview-todo-box" id="overview-todo-section" aria-labelledby="ov-todo-heading">
+            <div class="center-head">
+              <div>
+                <h3 id="ov-todo-heading">今日待处理</h3>
+                <p class="fine" id="ov-todo-sub">按轻重缓急汇总今天需要跟进的事项</p>
+              </div>
+            </div>
+            <div id="overview-todo" class="todo-list"></div>
+          </section>
           <div class="overview-grid">
             <section class="surface overview-feed-box" aria-labelledby="ov-feed-heading">
               <div class="center-head">
@@ -153,6 +163,7 @@
                 <option value="admin">管理员</option>
               </select>
               <select id="state" aria-label="按账号状态筛选"><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select>
+              <button type="button" class="pill secondary" id="accounts-export">导出 CSV</button>
               <button class="refresh" aria-label="刷新列表" title="刷新列表" type="button" id="refresh"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6"/></svg></button>
             </div>
           </div>
@@ -216,6 +227,7 @@
               </select>
               <p class="fine" id="books-count"></p>
               <div id="books-list"></div>
+              <div id="books-reset-wrap" class="empty-actions" hidden></div>
             </section>
             <section class="surface" id="book-reader" aria-label="成员真实业务数据与工作簿记录">
               <section id="member-real-panel" aria-label="成员真实业务数据" hidden>

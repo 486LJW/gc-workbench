@@ -7,7 +7,7 @@ window.ApplyCenter=(()=>{
   const schoolStates={none:'未上报学校',pending:'待学校审批',approved:'学校已通过',rejected:'学校已驳回'};
   const stageLabels={club:'社团审批',escalate_school:'上报学校',school:'学校审批'};
   const actionLabels={approved:'通过',rejected:'驳回',escalated:'上报学校审批'};
-  const escHtml=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const escHtml=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const types={
     equipment:['设备借用','设备借用记录','name qty day starts until','ledger'],
     material:['物资领用','物资领用','name qty day','ledger'],
@@ -95,7 +95,27 @@ window.ApplyCenter=(()=>{
         add('学校审批意见',r.school_opinion||'未填写');
       }
     }
-    section.append(head,list);
+    section.append(head);
+    if (r.status!=='draft') {
+      const steps=el('ol','','approval-stepper');
+      steps.setAttribute('aria-label','审批流转进度');
+      const s1=el('li','','step-done');
+      s1.append(el('span','1','step-dot'),el('span','已提交'));
+      const clubState=r.status==='approved'?'step-done':r.status==='rejected'?'step-bad':r.status==='withdrawn'?'step-muted':'step-now';
+      const clubText=r.status==='approved'?'社团已通过':r.status==='rejected'?'社团已驳回':r.status==='withdrawn'?'已撤回':'待社团审批';
+      const s2=el('li','',clubState);
+      s2.append(el('span','2','step-dot'),el('span',clubText));
+      steps.append(s1,s2);
+      if (r.school_status || r.status==='approved') {
+        const schState=r.school_status==='approved'?'step-done':r.school_status==='rejected'?'step-bad':r.school_status==='pending'?'step-now':'step-muted';
+        const schText=r.school_status?(schoolStates[r.school_status]||r.school_status):'按需上报学校';
+        const s3=el('li','',schState);
+        s3.append(el('span','3','step-dot'),el('span',schText));
+        steps.append(s3);
+      }
+      section.append(steps);
+    }
+    section.append(list);
     if (Array.isArray(r.approval_logs) && r.approval_logs.length) {
       const trace=el('div','','approval-trace');
       trace.append(el('h4','多级审批留痕'));
@@ -116,7 +136,9 @@ window.ApplyCenter=(()=>{
     const logs=(Array.isArray(r.approval_logs)&&r.approval_logs.length)
       ?r.approval_logs.map(l=>'<li>'+escHtml(stamp(l.created_at)+' · '+(stageLabels[l.stage]||l.stage)+'（'+(actionLabels[l.action]||l.action)+'） · '+l.actor_email+(l.opinion?'：'+l.opinion:''))+'</li>').join('')
       :'<li>暂无额外审批日志</li>';
-    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>工创中心报批单 - '+escHtml(code(r))+'</title>'
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+      +'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
+      +'<title>工创中心报批单 - '+escHtml(code(r))+'</title>'
       +'<style>body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#111827;margin:28px auto;max-width:780px;line-height:1.6}'
       +'h1{text-align:center;font-size:22px;margin:0 0 6px}p.meta{text-align:center;color:#4b5563;font-size:13px;margin:0 0 18px}'
       +'table{width:100%;border-collapse:collapse;margin-bottom:18px}th,td{border:1px solid #9ca3af;padding:9px 12px;text-align:left;vertical-align:top;font-size:14px}'
@@ -322,6 +344,7 @@ window.ApplyCenter=(()=>{
       }
       panel.replaceChildren(detail(r));
       if (r.status!=='draft') {
+        actions.append(button('打印报批单',()=>printSheet(r,actor.email),'pill secondary'));
         actions.append(button('导出报批单',()=>exportSheet(r,actor.email),'pill secondary'));
       }
       if (r.status==='approved') {
@@ -485,7 +508,7 @@ window.ApplyCenter=(()=>{
     // 对公式前缀加文本标记，同时正确引用换行、逗号及双引号。
     const quote=value=>{
       const raw=String(value??'');
-      return '"'+(/^[\s\uFEFF]*[=+\-@]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
+      return '"'+(/^[\s\uFEFF]*[=+\-@|]|^[\uFEFF]*[\t\r]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
     };
     const line=values=>values.map(quote).join(',');
     const header=['申请编号','成员账号','申请类型','社团状态',...Object.values(labels),
@@ -726,7 +749,8 @@ window.ApplyCenter=(()=>{
           :await api.reviewApplications(reviewing.map(r=>r.id),decision,opinion.value);
         if (stopped) return;
         chosen.clear();box.close();
-        message((isSchool?'学校已':'已')+(decision==='approved'?'通过':'驳回')+' '+n+' 项申请，成员可查看结果与意见。');
+        message((isSchool?'学校已':'已')+(decision==='approved'?'通过':'驳回')+' '+n+' 项申请，成员可查看结果与意见。'+
+          (!isSchool&&decision==='approved'?' 如需学校审批，可点击条目「上报/详情 ›」或勾选后批量上报学校。':''));
       } catch(err) {
         if (!stopped&&!guard(err,verify)) info('review-error',api.message(err),true);
       } finally {
@@ -813,6 +837,7 @@ window.ApplyCenter=(()=>{
       if (busy||stopped||$('protected').hidden) return;
       const ticket=++version;
       const needsApprovals=!$('approvals').hidden;
+      if (needsApprovals) list.setAttribute('aria-busy','true');
       try {
         if (!needsApprovals) {
           const data=await api.applicationStats();
@@ -858,12 +883,21 @@ window.ApplyCenter=(()=>{
           if (!$('stats').hidden) {$('apply-stats').textContent=api.message(e);$('apply-stats').dataset.fingerprint='';}
           $('review-summary').textContent='申请读取失败';signature=null;
         }
+      } finally {
+        if (ticket===version) list.removeAttribute('aria-busy');
       }
+    }
+    function focusFilter(opts={}) {
+      for (const input of filters) input.value='';
+      if (!isSchool && opts.status) status.value=opts.status;
+      if (schoolStatus && opts.schoolStatus) schoolStatus.value=opts.schoolStatus;
+      chosen.clear();page=0;signature=null;message();
+      return refresh();
     }
     $('review-refresh').onclick=()=>{message();signature=null;refresh();};
     if (!isSchool && $('stats-refresh')) $('stats-refresh').addEventListener('click',refresh);
     watch(refresh);
-    return {refresh,member,openDetail:open,lock(){
+    return {refresh,member,openDetail:open,focusFilter,lock(){
       version++;opening++;historyVersion++;stopped=true;chosen.clear();picked=null;detailRow=null;rows=[];reviewing=[];
       list.replaceChildren();history.replaceChildren();panel.replaceChildren();opinion.value='';
       if (escalateNote) escalateNote.value='';
