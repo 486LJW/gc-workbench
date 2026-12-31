@@ -36,7 +36,8 @@ function setupDeskCloud(desk,actor,verify) {
     verify();
     return true;
   };
-  const dispatch=setupDispatch(desk,protectedError);
+  const dispatch=setupDispatch(desk,actor,protectedError);
+  const catalogPub=setupCatalogPublish(desk,actor,protectedError);
   let received=false;
   const version=desk.document.querySelector('.version');
   if (version) version.textContent='账号工作簿';
@@ -336,14 +337,19 @@ function setupDeskCloud(desk,actor,verify) {
     const ticket=epoch;
     await run();
     // 首次获取工作簿失败时，禁止把仅有活动的空本当作较新的用户修改。
-    if (ticket===epoch&&!locked&&!corrupt&&received&&!deferred) await dispatch.refresh();
+    if (ticket===epoch&&!locked&&!corrupt&&received&&!deferred) {
+      await dispatch.refresh();
+      await catalogPub.refresh();
+    }
   }
   const ready=refresh();
   addEventListener('online',()=>{if (!locked) refresh();});
   addEventListener('storage',e=>{
     if (e.key===pref && !locked) {auto.checked=e.newValue!=='off';schedule();}
+    if (api.mode==='demo' && !locked && e.key?.endsWith(':activities')) dispatch.refresh();
+    if (api.mode==='demo' && !locked && e.key?.endsWith(':catalog')) catalogPub.refresh();
   });
-  setInterval(()=>{if (received&&!locked&&!document.hidden&&!corrupt&&!deferred) dispatch.refresh();},15000);
+  setInterval(()=>{if (received&&!locked&&!document.hidden&&!corrupt&&!deferred) {dispatch.refresh();catalogPub.refresh();}},15000);
   return {ready,refresh,canMerge:()=>received&&known&&!locked&&!busy&&!corrupt&&!deferred&&!dispatch.editing(),
     offline(){
     if (locked||busy) return;
@@ -354,20 +360,23 @@ function setupDeskCloud(desk,actor,verify) {
     locked=true;epoch++;busy=known=false;
     clearTimeout(timer);
     dispatch.lock();
+    catalogPub.lock();
     state('已暂停','请重新验证登录。');
   }};
 }
 
 // 每个后台活动占用独立的学期分区，可复用原生的报名、点名、培训、跨期看板及导入导出。
 // 活动 UUID 是唯一关联键，场次编号只用于展示和签到表关联。
-function setupDispatch(desk,protectedError) {
+function setupDispatch(desk,actor,protectedError) {
   const $=id=>document.getElementById(id), child=id=>desk.document.getElementById(id);
   const {el,code,brief}=CloudView, api=window.Account, book=desk.GC;
+  const isAdmin=actor.role==='admin';
   const choice=$('activity-choice'), use=$('activity-use'), refreshButton=$('activity-refresh');
-  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='', queuedChoice='';
+  const wbNew=$('wb-activity-new'), wbEdit=$('wb-activity-edit'), wbDelete=$('wb-activity-delete');
+  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='', queuedChoice='', editingEvent=null;
   const route=()=>desk.location.hash.slice(1);
   const hasSource=row=>row.term?.cloudId;
-  const tools={calendar:'报名',event:'活动页',signin:'签到表',dashboard:'看板',training:'培训',budget:'预算'};
+  const tools={calendar:'报名',event:'活动页',signin:'签到表',dashboard:'看板',training:'培训',budget:'预算',...(isAdmin?{schedule:'排班'}:{})};
   function activeSource() {
     if (route()!=='budget') return book.get('term');
     const data=book.get('budget');
@@ -560,8 +569,12 @@ function setupDispatch(desk,protectedError) {
     if ($('dispatch').hidden) return;
     const active=activeSource(), selected=catalog?.get(choice.value);
     const action=tools[key];
+    use.hidden=key==='schedule';
     use.disabled=!selected||!!error||refreshButton.disabled;
     use.textContent=active?.cloudId===selected?.id && selected?'定位'+action:'切换到'+action;
+    if (wbNew) wbNew.hidden=!isAdmin;
+    if (wbEdit) { wbEdit.hidden=!isAdmin||!selected; wbEdit.disabled=refreshButton.disabled; }
+    if (wbDelete) { wbDelete.hidden=!isAdmin||!selected; wbDelete.disabled=refreshButton.disabled; }
     const archived=terms().filter(row=>row.term?.deleted || row.term?.priorChecks?.length);
     $('activity-history').hidden=!archived.length;
     $('activity-history').textContent=archived.some(row=>row.term.deleted)?'已删除记录':'历史签到';
@@ -571,8 +584,8 @@ function setupDispatch(desk,protectedError) {
     info.hidden=!selected;
     const status=$('activity-status');
     let source='';
-    if (!active?.cloudId && selected) source='正在使用本地资料。';
-    if (active?.cloudId && active.cloudId!==selected?.id)
+    if (!active?.cloudId && selected && key!=='schedule') source='正在使用本地资料。';
+    if (active?.cloudId && active.cloudId!==selected?.id && key!=='schedule')
       source='当前'+(key==='budget'?'预算':'分区')+' · '+active.name+'。';
     if (active?.priorChecks?.length) source+='缩额前的签到已留档。';
     status.textContent=error || (deferred?'活动有变化。完成或取消当前编辑后自动更新。':source+notice);
@@ -595,7 +608,7 @@ function setupDispatch(desk,protectedError) {
     choice.disabled=!catalog.size;
     choice.value=catalog.has(id)?id:(catalog.keys().next().value||'');
   }
-  async function refresh() {
+  async function refresh(preferredId='') {
     locked=false;
     const ticket=++epoch;
     refreshButton.disabled=true;
@@ -609,8 +622,8 @@ function setupDispatch(desk,protectedError) {
       const first=!catalog;
       catalog=new Map(rows.map(a=>[a.id,a]));
       error='';
-      options(first?activeSource()?.cloudId:null);
-      reconcile();
+      options(preferredId||(first?activeSource()?.cloudId:null));
+      reconcile(preferredId);
     } catch (e) {
       if (ticket!==epoch || protectedError(e)) return;
       error='活动刷新失败，已保留原记录。'+api.message(e);
@@ -740,9 +753,332 @@ function setupDispatch(desk,protectedError) {
     const r=$('history-box').getBoundingClientRect();
     if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('history-box').close();
   });
+  if (isAdmin && wbNew && $('wb-activity-box')) {
+    const fields=['name','day','starts','ends','place','capacity','description'];
+    const syncKindHint=()=>{
+      const hint=$('wb-event-kind-hint');
+      if (!hint) return;
+      const isTraining=/培训|带练/.test($('wb-event-name').value);
+      hint.hidden=!isTraining;
+      hint.textContent=isTraining?'提示：名称含「培训」或「带练」，发布后将自动同步到成员端「培训带练」区。':'';
+    };
+    const showErr=(msg='')=>{
+      const box=$('wb-event-error');
+      box.textContent=msg;box.hidden=!msg;
+    };
+    $('wb-event-name').addEventListener('input',syncKindHint);
+    function openEditor(row=null) {
+      editingEvent=row;
+      const todayBeijing=new Date(Date.now()+28800000).toISOString().slice(0,10);
+      for (const k of fields) $('wb-event-'+k).value=row?.[k]??(k==='day'?todayBeijing:'');
+      syncKindHint();
+      $('wb-activity-heading').textContent=row?'编辑活动':'发布活动';
+      $('wb-event-source').textContent=row
+        ?code(row)+' · 与管理后台「活动管理」共用同一数据源，保存后自动同步成员端。'
+        :'直接写入云端活动表（与后台「活动管理」同一数据源），发布后成员端自动可见。';
+      $('wb-event-save').textContent=row?'保存修改':'确认发布';
+      showErr();
+      $('wb-activity-box').showModal();
+    }
+    wbNew.onclick=()=>openEditor(null);
+    wbEdit.onclick=()=>{ const sel=catalog?.get(choice.value); if (sel) openEditor(sel); };
+    wbDelete.onclick=async()=>{
+      const sel=catalog?.get(choice.value);
+      if (!sel || wbDelete.disabled) return;
+      if (!window.confirm('删除「'+sel.name+'」？成员端将不再看到该活动，已登记的报名和记录保留。')) return;
+      wbDelete.disabled=true;
+      try {
+        await api.deleteActivity(sel.id,sel.revision);
+        if (locked) return;
+        notice='已删除「'+sel.name+'」，已登记记录已保留。';
+        await refresh();
+      } catch(e) {
+        if (!locked && !protectedError(e)) { error=api.message(e); display(); }
+      } finally { wbDelete.disabled=false; }
+    };
+    $('wb-event-cancel').onclick=()=>$('wb-activity-box').close();
+    $('wb-activity-box').addEventListener('cancel',e=>{if ($('wb-event-save').disabled) e.preventDefault();});
+    $('wb-activity-form').onsubmit=async ev=>{
+      ev.preventDefault();
+      const btn=$('wb-event-save');
+      if (btn.disabled || locked) return;
+      const changes=Object.fromEntries(fields.map(k=>[k,$('wb-event-'+k).value]));
+      if (changes.starts && changes.ends && changes.starts>=changes.ends) {
+        $('wb-event-ends').focus();
+        return showErr('结束时间须晚于开始时间（北京时间）。');
+      }
+      btn.disabled=$('wb-event-cancel').disabled=true;
+      changes.capacity=Number(changes.capacity);
+      showErr();
+      try {
+        const row=await api.saveActivity({...changes,id:editingEvent?.id,revision:editingEvent?.revision});
+        if (locked) return;
+        $('wb-activity-box').close();
+        notice='已'+(editingEvent?'更新':'发布')+'「'+row.name+'」，成员端将自动同步。';
+        await refresh(row.id);
+      } catch(e) {
+        if (!locked && !protectedError(e)) showErr(api.message(e));
+      } finally { btn.disabled=$('wb-event-cancel').disabled=false; }
+    };
+  }
   return {refresh,bookChanged,editing:lockedTool,lock(){
     locked=true;epoch++;
     clearTimeout(reconcileTimer);
+    if ($('wb-activity-box')?.open) $('wb-activity-box').close();
+    if (wbNew) wbNew.hidden=true;
+    if (wbEdit) wbEdit.hidden=true;
+    if (wbDelete) wbDelete.hidden=true;
     $('history-list').replaceChildren();
+  }};
+}
+
+// 管理员在工作台设备/仪器相关工具内直接发布、编辑、启停、删除可预约设备与可借仪器清单。
+function setupCatalogPublish(desk,actor,protectedError) {
+  const $=id=>document.getElementById(id), api=window.Account, book=desk.GC, {el}=CloudView;
+  const bar=$('resource-publish'), box=$('wb-catalog-box');
+  if (actor.role!=='admin' || !bar || !box) {
+    if (bar) bar.hidden=true;
+    return {refresh(){},lock(){}};
+  }
+  const kindByTool={equipment:'booking',maintenance:'booking',inventory:'loan',ledger:'loan'};
+  const choice=$('wb-catalog-choice'), refreshBtn=$('wb-catalog-refresh'), newBtn=$('wb-catalog-new');
+  const editBtn=$('wb-catalog-edit'), toggleBtn=$('wb-catalog-toggle'), delBtn=$('wb-catalog-delete');
+  const info=$('wb-catalog-info'), status=$('wb-catalog-status'), label=$('wb-catalog-label');
+  let items=[], locked=false, epoch=0, error='', notice='', editing=null, currentKind='';
+  const route=()=>desk.location.hash.slice(1);
+  const kindItems=kind=>items.filter(c=>c.kind===kind);
+  const selectedItem=()=>kindItems(currentKind).find(c=>c.id===choice.value)||null;
+  const showErr=(msg='')=>{ const e=$('wb-cat-error'); e.textContent=msg; e.hidden=!msg; };
+
+  function fillOptions(kind,preferred='') {
+    const list=kindItems(kind), prev=preferred||choice.value;
+    choice.replaceChildren();
+    for (const c of list) {
+      const desc=kind==='booking'
+        ?c.asset+' · '+c.name+'（'+c.available_start+'–'+c.available_end+' · 最长'+c.max_hours+'小时 · '+(c.enabled?'已启用':'已停用')+'）'
+        :c.asset+' · '+c.name+'（可借 '+c.quantity+' 件 · 最长'+c.max_days+'天 · '+(c.enabled?'已启用':'已停用')+'）';
+      const opt=el('option',desc);opt.value=c.id;choice.append(opt);
+    }
+    if (!list.length) {
+      const opt=el('option',kind==='booking'?'暂无已发布设备（点击「发布设备」添加）':'暂无已发布仪器（点击「发布仪器」添加）');
+      opt.value='';choice.append(opt);
+    }
+    choice.disabled=!list.length;
+    choice.value=list.some(c=>c.id===prev)?prev:(list[0]?.id||'');
+  }
+
+  function display() {
+    if (locked) return;
+    const kind=kindByTool[route()]||'';
+    currentKind=kind;
+    bar.hidden=!kind;
+    if (!kind) return;
+    const list=kindItems(kind), enabledCount=list.filter(c=>c.enabled).length;
+    label.textContent=(kind==='booking'?'可预约设备清单':'可借仪器清单')+'（已启用 '+enabledCount+' / 共 '+list.length+'）';
+    newBtn.textContent=kind==='booking'?'发布设备':'发布仪器';
+    fillOptions(kind);
+    const sel=selectedItem();
+    editBtn.hidden=toggleBtn.hidden=delBtn.hidden=!sel;
+    editBtn.disabled=toggleBtn.disabled=delBtn.disabled=refreshBtn.disabled;
+    if (sel) {
+      toggleBtn.textContent=sel.enabled?'停用':'启用';
+      info.textContent=kind==='booking'
+        ?[sel.asset+' · '+sel.name,
+          '可预约时段 '+(sel.available_start==='00:00'&&sel.available_end==='23:59'?'全天（00:00–23:59）':sel.available_start+'–'+sel.available_end)+'（北京）',
+          '单次最长 '+sel.max_hours+' 小时',
+          '当前有效预约 '+(sel.active_count||0),
+          sel.enabled?'已启用（成员端可选）':'已停用（成员端隐藏）',
+          sel.rules?'规则：'+sel.rules:''].filter(Boolean).join(' · ')
+        :[sel.asset+' · '+sel.name,
+          '可借数量 '+sel.quantity+' 件（当前在借 '+(sel.active_count||0)+'）',
+          '单次最长 '+sel.max_days+' 天',
+          sel.enabled?'已启用（成员端可选）':'已停用（成员端隐藏）',
+          sel.rules?'规则：'+sel.rules:''].filter(Boolean).join(' · ');
+      info.hidden=false;
+    } else {
+      info.textContent='';
+      info.hidden=true;
+    }
+    status.textContent=error||notice;
+    status.hidden=!status.textContent;
+    status.classList.toggle('sync-bad',!!error);
+  }
+
+  async function refresh(preferredId='') {
+    if (locked) return;
+    const ticket=++epoch;
+    refreshBtn.disabled=true;
+    display();
+    try {
+      const rows=await api.resourceCatalog();
+      if (ticket!==epoch||locked) return;
+      if (!Array.isArray(rows)) throw Error();
+      items=rows;
+      error='';
+      if (preferredId && currentKind) fillOptions(currentKind,preferredId);
+    } catch(e) {
+      if (ticket!==epoch||locked||protectedError(e)) return;
+      error='清单刷新失败：'+api.message(e);
+    } finally {
+      if (ticket===epoch&&!locked) {
+        refreshBtn.disabled=false;
+        display();
+      }
+    }
+  }
+
+  function populateLocalImport(kind) {
+    const wrap=$('wb-cat-import-wrap'), sel=$('wb-cat-import');
+    if (!wrap||!sel) return;
+    const candidates=[];
+    if (kind==='booking') {
+      for (const d of book.get('equipment')||[]) {
+        if (!d.sample && d.code && d.name) candidates.push({asset:api.normAsset(d.code),name:d.name});
+      }
+    } else {
+      for (const r of book.get('inventory')?.items||[]) {
+        if (r.id && r.name) candidates.push({asset:api.normAsset(r.id),name:r.name});
+      }
+      for (const r of book.get('ledger')?.items||[]) {
+        if (r.code && r.name) candidates.push({asset:api.normAsset(r.code),name:r.name,qty:r.total});
+      }
+    }
+    sel.replaceChildren();
+    if (!candidates.length) { wrap.hidden=true; return; }
+    sel.append(el('option','选择本页登记条目自动填入编号与名称…'));
+    sel.firstChild.value='';
+    candidates.forEach((c,i)=>{
+      const o=el('option',c.asset+' · '+c.name+(c.qty?'（库存 '+c.qty+'）':''));
+      o.value=String(i);sel.append(o);
+    });
+    sel.onchange=()=>{
+      const c=candidates[Number(sel.value)];
+      if (!c) return;
+      $('wb-cat-asset').value=c.asset;
+      $('wb-cat-name').value=c.name;
+      if (kind==='loan' && c.qty) $('wb-cat-quantity').value=String(Math.min(999,Math.max(1,Number(c.qty)||1)));
+    };
+    wrap.hidden=false;
+  }
+
+  function openEditor(row=null) {
+    const kind=row?.kind||currentKind||'booking';
+    editing=row;
+    const booking=kind==='booking';
+    $('wb-catalog-heading').textContent=(row?'编辑':'发布')+(booking?'可预约设备':'可借仪器');
+    $('wb-cat-asset-label').firstChild.textContent=booking?'设备编号':'仪器编号';
+    $('wb-cat-name-label').firstChild.textContent=booking?'设备名称':'仪器名称';
+    $('wb-cat-asset').placeholder=booking?'例如：EQ-01':'例如：INS-01';
+    $('wb-cat-name').placeholder=booking?'例如：3D 打印机 A1':'例如：数字示波器';
+    $('wb-cat-booking-fields').hidden=!booking;
+    $('wb-cat-loan-fields').hidden=booking;
+    $('wb-cat-start').required=$('wb-cat-end').required=$('wb-cat-max-hours').required=booking;
+    $('wb-cat-quantity').required=$('wb-cat-max-days').required=!booking;
+    $('wb-cat-asset').value=row?.asset||'';
+    $('wb-cat-name').value=row?.name||'';
+    $('wb-cat-start').value=row?.available_start||'00:00';
+    $('wb-cat-end').value=row?.available_end||'23:59';
+    $('wb-cat-max-hours').value=String(row?.max_hours??8);
+    $('wb-cat-quantity').value=String(row?.quantity??1);
+    $('wb-cat-max-days').value=String(row?.max_days??7);
+    $('wb-cat-rules').value=row?.rules||'';
+    $('wb-cat-enabled').checked=row?!!row.enabled:true;
+    $('wb-cat-source').textContent=booking
+      ?'默认 00:00–23:59（全天可预约），可按需收紧可预约时段与单次最长小时数。发布后成员端「预约设备」仅可从此清单选择。'
+      :'设置可借数量与单次最长借用天数。发布后成员端「仪器借还」仅可从此清单选择。';
+    $('wb-cat-save').textContent=row?'保存修改':'确认发布';
+    if (row) $('wb-cat-import-wrap').hidden=true;
+    else populateLocalImport(kind);
+    showErr();
+    box.showModal();
+  }
+
+  $('wb-cat-asset').onblur=()=>{$('wb-cat-asset').value=api.normAsset($('wb-cat-asset').value);};
+  choice.onchange=()=>{notice='';display();};
+  refreshBtn.onclick=()=>{notice='';refresh();};
+  newBtn.onclick=()=>openEditor(null);
+  editBtn.onclick=()=>{const sel=selectedItem();if (sel) openEditor(sel);};
+  toggleBtn.onclick=async()=>{
+    const sel=selectedItem();
+    if (!sel||toggleBtn.disabled) return;
+    toggleBtn.disabled=true;
+    try {
+      const next=!sel.enabled;
+      const updated=await api.setResourceCatalogEnabled(sel.id,sel.revision,next);
+      if (locked) return;
+      notice=next
+        ?'已启用「'+sel.asset+' · '+sel.name+'」，成员端可重新选择。'
+        :'已停用「'+sel.asset+' · '+sel.name+'」，成员端已同步隐藏（已登记记录保留）。';
+      await refresh(updated.id);
+    } catch(e) {
+      if (!locked&&!protectedError(e)) { error=api.message(e); display(); }
+    } finally { toggleBtn.disabled=false; }
+  };
+  delBtn.onclick=async()=>{
+    const sel=selectedItem();
+    if (!sel||delBtn.disabled) return;
+    if (!window.confirm('删除「'+sel.asset+' · '+sel.name+'」？成员端将同步移除，已有的预约/借还记录保留。')) return;
+    delBtn.disabled=true;
+    try {
+      await api.deleteResourceCatalog(sel.id,sel.revision);
+      if (locked) return;
+      notice='已删除「'+sel.asset+' · '+sel.name+'」，已登记记录已保留。';
+      await refresh();
+    } catch(e) {
+      if (!locked&&!protectedError(e)) { error=api.message(e); display(); }
+    } finally { delBtn.disabled=false; }
+  };
+  $('wb-cat-cancel').onclick=()=>box.close();
+  box.addEventListener('cancel',e=>{if ($('wb-cat-save').disabled) e.preventDefault();});
+  $('wb-catalog-form').onsubmit=async ev=>{
+    ev.preventDefault();
+    const btn=$('wb-cat-save');
+    if (btn.disabled||locked) return;
+    const kind=editing?.kind||currentKind||'booking';
+    const asset=api.normAsset($('wb-cat-asset').value);
+    const name=$('wb-cat-name').value.trim();
+    $('wb-cat-asset').value=asset;
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)) {
+      $('wb-cat-asset').focus();
+      return showErr('编号请以字母或数字开头，仅含字母、数字、点、短横线或下划线。');
+    }
+    if (!name) { $('wb-cat-name').focus(); return showErr('请填写名称。'); }
+    const payload={
+      id:editing?.id||null,
+      revision:editing?.revision||0,
+      kind,asset,name,
+      available_start:kind==='booking'?$('wb-cat-start').value:'00:00',
+      available_end:kind==='booking'?$('wb-cat-end').value:'23:59',
+      max_hours:kind==='booking'?Number($('wb-cat-max-hours').value):8,
+      max_days:kind==='loan'?Number($('wb-cat-max-days').value):7,
+      quantity:kind==='loan'?Number($('wb-cat-quantity').value):1,
+      rules:$('wb-cat-rules').value.trim(),
+      enabled:$('wb-cat-enabled').checked
+    };
+    if (kind==='booking' && payload.available_start>=payload.available_end) {
+      $('wb-cat-end').focus();
+      return showErr('可预约结束时间须晚于开始时间（北京时间）。');
+    }
+    btn.disabled=$('wb-cat-cancel').disabled=true;
+    showErr();
+    try {
+      const saved=await api.saveResourceCatalog(payload);
+      if (locked) return;
+      box.close();
+      notice='已'+(editing?'更新':'发布')+'「'+saved.asset+' · '+saved.name+'」，成员端将自动同步。';
+      await refresh(saved.id);
+    } catch(e) {
+      if (!locked&&!protectedError(e)) showErr(api.message(e));
+    } finally { btn.disabled=$('wb-cat-cancel').disabled=false; }
+  };
+
+  desk.addEventListener('hashchange',()=>{notice='';display();});
+  const watch=window.MutationObserver && new MutationObserver(()=>display());
+  watch?.observe(desk.document.getElementById('workspace'),{childList:true});
+  display();
+  return {refresh,lock(){
+    locked=true;epoch++;
+    bar.hidden=true;
+    if (box.open) box.close();
   }};
 }

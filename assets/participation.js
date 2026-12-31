@@ -44,7 +44,7 @@ window.Participation=(()=>{
   }
   function watch(refresh) {
     addEventListener('storage',e=>{
-      if (api.mode==='demo'&&/:(participation|activities|applications|tasks)$/.test(e.key)) refresh();
+      if (api.mode==='demo'&&/:(participation|activities|applications|tasks|catalog)$/.test(e.key)) refresh();
     });
     addEventListener('online',refresh);
     setInterval(()=>{if (!document.hidden) refresh();},15000);

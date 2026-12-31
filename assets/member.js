@@ -9,8 +9,8 @@ window.MemberDesk=(()=>{
       ['learn','培训带练','选一门课，准备练习','#0cc3aa','#008c8d'],
       ['news','通知公告','公告、活动更新与审批结果','#ffbc30','#ff832b']]],
     ['设备','设备与借用',[
-      ['reserve','预约设备','按资产编号选择使用时段','#1877ee','#374ed7'],
-      ['borrow','仪器借还','借出登记与归还确认','#9d77fb','#6942ca'],
+      ['reserve','预约设备','从开放设备清单选择时段','#1877ee','#374ed7'],
+      ['borrow','仪器借还','从开放仪器清单借用与归还','#9d77fb','#6942ca'],
       ['records','我的记录','预约与借用历史','#00b9cb','#0576ab'],
       ['requests','申请中心','设备、物资、场地、经费等','#ff7254','#e93957']]],
     ['新生','新生入门',[
@@ -64,7 +64,7 @@ window.MemberDesk=(()=>{
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const buttons=new Map(),captions=new Map(),positions=[0,0,0,0],labels=new Map();
     let mode=0,active='',tool='',start=null,blockClick=false,locked=false,busy=false,version=0;
-    let events=[],data={events:[],resources:[],notices:[]},signature='',loaded=false;
+    let events=[],data={events:[],resources:[],notices:[]},catalog=[],signature='',catalogSig='',loaded=false;
     let trail=[],eventFilter='all',eventQuery='',recordFilter='all',faqQuery='',formDirty=false;
     const msg=(text='',bad=false,id='member-notice')=>{
       const area=$(id);
@@ -227,10 +227,13 @@ window.MemberDesk=(()=>{
       $('bulletin').title=notice||'查看通知公告';
       $('bulletin').classList.toggle('has-notice',!!notice);
       $('console-date').textContent='工创中心　/　'+today().slice(5).replace('-',' 月 ')+' 日　星期'+'日一二三四五六'[new Date(today()).getUTCDay()];
+      const bookableCount=catalog.filter(c=>c.kind==='booking').length;
+      const loanableCount=catalog.filter(c=>c.kind==='loan').length;
+      const activeBookings=data.resources.filter(r=>resourceStatus(r)==='已预约').length;
       const values={events:available.length?available.length+' 场活动可查看':'等待新活动',scheduleme:schedule.length?schedule.length+' 场日程':'报名后在这里签到',
         learn:available.filter(training).length+' 场培训 · 学习资料',news:data.notices.length?data.notices.length+' 条公告':'查看最新动态',
-        reserve:data.resources.filter(r=>resourceStatus(r)==='已预约').length+' 项有效预约',
-        borrow:overdue?loans+' 笔待还 · 含 '+overdue+' 笔逾期':loans?loans+' 笔待归还':'登记借用与归还',
+        reserve:bookableCount?('可预约 '+bookableCount+' 台设备'+(activeBookings?' · '+activeBookings+' 项预约':'')):'暂未开放可预约设备',
+        borrow:overdue?loans+' 笔待还 · 含 '+overdue+' 笔逾期':loans?loans+' 笔待归还':loanableCount?'可借 '+loanableCount+' 项仪器':'暂未开放可借仪器',
         records:(data.resources.length+approved.length)+' 条使用记录',requests:requests?requests+' 项待审批':'提交申请与查进度',
         missions:pending.length?pending.length+' 项待完成':'查看任务与提交',
         growth:data.events.filter(r=>r.checked_at).length+' 场已签到',library:'3 份离线学习单',
@@ -304,64 +307,113 @@ window.MemberDesk=(()=>{
     function resourceForm(kind) {
       const take=kind==='loan',form=el('form','','service-form');
       form.id='use-form';form.autocomplete='off';formDirty=false;
-      const startDefault=now(), endDefault=addMinutes(startDefault,take?1440:60);
+      const list=catalog.filter(c=>c.kind===kind);
+      const startDefault=now();
       form.append(el('p',take
-        ?'按设备标牌登记（北京时间）。借用限 24 小时内取用、单次最长 7 天、同时最多 2 项，存在逾期未还仪器时不可新增借用。'
-        :'按设备标牌登记（北京时间）。预约限提前 30 天内、单次最长 8 小时、同时最多 3 项，同一资产不能重复占用。','fine'));
-      for (const [k,name,type] of [['asset','资产编号','text'],['name',take?'仪器名称':'设备名称','text'],
-            ['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
-        const label=el('label',name),input=el('input');
-        input.id='use-'+k;input.type=type;input.required=true;
-        if (k==='starts') input.value=startDefault;
-        if (k==='ends') input.value=endDefault;
-        if (type==='text') input.maxLength=k==='name'?60:40;
-        if (k==='asset') {
-          input.placeholder='字母、数字、点、短横线或下划线（如 EX-01）';
-          input.onblur=()=>{input.value=api.normAsset(input.value);};
+        ?'请从管理员已发布的仪器清单中选择（北京时间）。借用限 24 小时内取用、同时最多 2 项，存在逾期未还仪器时不可新增借用。'
+        :'请从管理员已发布的设备清单中选择（北京时间）。预约限提前 30 天内、同时最多 3 项，须遵守管理员设定的可预约时段与时长规则。','fine'));
+      if (!list.length) {
+        form.append(el('p',loaded
+          ?(take?'管理员暂未发布可借仪器。如需临时借用，可前往申请中心提交设备申请。':'管理员暂未发布可预约设备。如需临时使用，可前往申请中心提交设备申请。')
+          :'正在读取管理员发布的清单…','empty-line'));
+        const emptySel=el('select');
+        emptySel.id='use-asset';emptySel.disabled=true;
+        emptySel.append(el('option',take?'暂无可借仪器':'暂无可预约设备'));
+        const emptyLabel=el('label',take?'选择可借仪器':'选择可预约设备');
+        emptyLabel.append(emptySel);form.append(emptyLabel);
+        const submit=el('button',take?'登记借用':'确认预约','pill primary');
+        submit.type='submit';submit.id='use-submit';submit.disabled=true;
+        form.append(submit);
+      } else {
+        const selectLabel=el('label',take?'选择可借仪器':'选择可预约设备');
+        const sel=el('select');sel.id='use-asset';sel.required=true;
+        for (const c of list) {
+          const text=take
+            ?c.asset+' · '+c.name+'（可借 '+Math.max(0,c.quantity-(c.active_count||0))+' / '+c.quantity+' 件 · 最长 '+c.max_days+' 天）'
+            :c.asset+' · '+c.name+'（'+(c.available_start==='00:00'&&c.available_end==='23:59'?'全天':c.available_start+'–'+c.available_end)+' · 最长 '+c.max_hours+' 小时）';
+          const opt=el('option',text);opt.value=c.asset;sel.append(opt);
         }
-        if (k==='name') input.placeholder=take?'例如：数字示波器':'例如：3D 打印机 A1';
-        label.append(input);form.append(label);
+        selectLabel.append(sel);form.append(selectLabel);
+        const ruleBox=el('div','','catalog-rule');ruleBox.id='use-catalog-rule';
+        form.append(ruleBox);
+        const nameInput=el('input');nameInput.id='use-name';nameInput.type='hidden';
+        form.append(nameInput);
+        const selectedItem=()=>list.find(c=>c.asset===sel.value)||list[0];
+        const paintRule=()=>{
+          const c=selectedItem();
+          if (!c) return;
+          nameInput.value=c.name;
+          const lines=take
+            ?['编号：'+c.asset+' · 名称：'+c.name,
+              '可借数量：共 '+c.quantity+' 件（当前在借 '+(c.active_count||0)+' 件） · 单次最长 '+c.max_days+' 天']
+            :['编号：'+c.asset+' · 名称：'+c.name,
+              '可预约时段：'+(c.available_start==='00:00'&&c.available_end==='23:59'?'全天（00:00–23:59）':c.available_start+'–'+c.available_end)+'（北京） · 单次最长 '+c.max_hours+' 小时'];
+          if (c.rules) lines.push('使用规则：'+c.rules);
+          ruleBox.textContent=lines.join('\n');
+        };
+        sel.onchange=()=>{paintRule();formDirty=true;msg();};
+        paintRule();
+        const first=selectedItem();
+        const endDefault=addMinutes(startDefault,take?Math.min(1440,(first?.max_days||7)*1440):Math.min(60,(first?.max_hours||8)*60));
+        for (const [k,name,type] of [['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
+          const label=el('label',name),input=el('input');
+          input.id='use-'+k;input.type=type;input.required=true;
+          if (k==='starts') input.value=startDefault;
+          if (k==='ends') input.value=endDefault;
+          label.append(input);form.append(label);
+        }
+        const presets=el('div','','duration-chips');
+        presets.append(el('span','快捷时长：','fine'));
+        for (const [mins,text] of (take?[[120,'+2 小时'],[1440,'+1 天'],[4320,'+3 天']]:[[60,'+1 小时'],[120,'+2 小时'],[240,'+4 小时']])) {
+          const p=button(text,()=>{
+            const s=$('use-starts').value||now();
+            $('use-starts').value=s;
+            $('use-ends').value=addMinutes(s,mins);
+            formDirty=true;msg();
+          },'duration-chip');
+          p.dataset.minutes=String(mins);
+          presets.append(p);
+        }
+        form.append(presets);
+        form.oninput=()=>{formDirty=true;};
+        const submit=el('button',take?'登记借用':'确认预约','pill primary');
+        submit.type='submit';submit.id='use-submit';
+        form.append(submit);
+        form.onsubmit=e=>{
+          e.preventDefault();
+          const chosen=selectedItem();
+          if (!chosen) return msg('请从管理员已发布的清单中选择'+(take?'仪器':'设备')+'。',true);
+          const asset=chosen.asset, name=chosen.name;
+          const starts=$('use-starts').value, ends=$('use-ends').value;
+          if (ends<=starts) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于'+(take?'借用':'开始')+'时间。',true);}
+          if (ends<=now()) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于当前北京时间。',true);}
+          const sMs=Date.parse(starts+':00+08:00'), eMs=Date.parse(ends+':00+08:00'), nMs=Date.now();
+          if (sMs<nMs-15*60000 || (!take&&sMs>nMs+30*86400000) || (take&&sMs>nMs+86400000)) {
+            $('use-starts').focus();
+            return msg(take?'借用开始时间须在当前前 15 分钟至未来 24 小时内。':'预约开始时间须在当前前 15 分钟至未来 30 天内。',true);
+          }
+          if (!take) {
+            const maxH=Math.min(8,chosen.max_hours||8);
+            if (eMs-sMs>maxH*3600000) {
+              $('use-ends').focus();
+              return msg('该设备单次预约最长不超过 '+maxH+' 小时。',true);
+            }
+            if ((chosen.available_start!=='00:00'||chosen.available_end!=='23:59')&&(
+              starts.slice(0,10)!==ends.slice(0,10)||starts.slice(11)<chosen.available_start||ends.slice(11)>chosen.available_end)) {
+              $('use-starts').focus();
+              return msg('该设备仅限当日 '+chosen.available_start+'–'+chosen.available_end+'（北京时间）内预约。',true);
+            }
+          } else {
+            const maxD=Math.min(7,chosen.max_days||7);
+            if (eMs-sMs>maxD*86400000) {
+              $('use-ends').focus();
+              return msg('该仪器单次借用最长不超过 '+maxD+' 天。',true);
+            }
+          }
+          formDirty=false;
+          change(()=>api.useResource({kind,asset,name,starts,ends}),()=>take?'借用已登记。交还后请确认归还。':'已预约，可在「我的记录」核对。','records');
+        };
       }
-      const presets=el('div','','duration-chips');
-      presets.append(el('span','快捷时长：','fine'));
-      for (const [mins,text] of (take?[[120,'+2 小时'],[1440,'+1 天'],[4320,'+3 天']]:[[60,'+1 小时'],[120,'+2 小时'],[240,'+4 小时']])) {
-        const p=button(text,()=>{
-          const s=$('use-starts').value||now();
-          $('use-starts').value=s;
-          $('use-ends').value=addMinutes(s,mins);
-          formDirty=true;msg();
-        },'duration-chip');
-        p.dataset.minutes=String(mins);
-        presets.append(p);
-      }
-      form.append(presets);
-      form.oninput=()=>{formDirty=true;};
-      const submit=el('button',take?'登记借用':'确认预约','pill primary');
-      submit.type='submit';submit.id='use-submit';
-      form.append(submit);
-      form.onsubmit=e=>{
-        e.preventDefault();
-        const asset=api.normAsset($('use-asset').value), name=$('use-name').value.trim();
-        const starts=$('use-starts').value, ends=$('use-ends').value;
-        $('use-asset').value=asset;
-        if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)) {
-          $('use-asset').focus();return msg('资产编号请以字母或数字开头，仅含字母、数字、点、短横线或下划线。',true);
-        }
-        if (!name) {$('use-name').focus();return msg('请填写'+(take?'仪器':'设备')+'名称。',true);}
-        if (ends<=starts) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于'+(take?'借用':'开始')+'时间。',true);}
-        if (ends<=now()) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于当前北京时间。',true);}
-        const sMs=Date.parse(starts+':00+08:00'), eMs=Date.parse(ends+':00+08:00'), nMs=Date.now();
-        if (sMs<nMs-15*60000 || (!take&&sMs>nMs+30*86400000) || (take&&sMs>nMs+86400000)) {
-          $('use-starts').focus();
-          return msg(take?'借用开始时间须在当前前 15 分钟至未来 24 小时内。':'预约开始时间须在当前前 15 分钟至未来 30 天内。',true);
-        }
-        if ((!take&&eMs-sMs>8*3600000) || (take&&eMs-sMs>7*86400000)) {
-          $('use-ends').focus();
-          return msg(take?'单次仪器借用最长不超过 7 天。':'单次设备预约最长不超过 8 小时。',true);
-        }
-        formDirty=false;
-        change(()=>api.useResource({kind,asset,name,starts,ends}),()=>take?'借用已登记。交还后请确认归还。':'已预约，可在「我的记录」核对。','records');
-      };
       content.append(form,action('我的记录','records'),button('需审批？发起设备申请',()=>apply('equipment')));
       if (take) {
         const openCount=data.resources.filter(r=>loan(r)&&!r.closed_at).length+approvedLoans().filter(r=>r.left).length;
@@ -527,13 +579,40 @@ window.MemberDesk=(()=>{
       if (locked||$('protected').hidden) return;
       const ticket=++version;
       try {
-        const [rows,services]=await Promise.all([api.activities(),api.myParticipation()]);
+        const [rows,services,catRows]=await Promise.all([api.activities(),api.myParticipation(),api.resourceCatalog()]);
         if (locked||ticket!==version) return;
         if (![...services.resources,...services.events].every(r=>r.user_id===actor.id)) throw Error();
-        data=services;events=rows;loaded=true;
-        const next=JSON.stringify([events,data,applications.rows().map(r=>[r.id,r.revision]),approvedLoans(),now()]);
+        data=services;events=rows;
+        catalog=Array.isArray(catRows)?catRows.filter(c=>c.enabled):[];
+        loaded=true;
+        const nextCatSig=JSON.stringify(catalog);
+        const next=JSON.stringify([events,data,catalog,applications.rows().map(r=>[r.id,r.revision]),approvedLoans(),now()]);
         update();msg('',false,'member-state');
-        if (box.open&&(next!==signature||force)&&!['reserve','borrow','library','questions','guide','feedback'].includes(active)) draw();
+        if (box.open) {
+          if (['reserve','borrow'].includes(active)) {
+            if (force || nextCatSig!==catalogSig) {
+              const prevAsset=$('use-asset')?.value||'', prevStarts=$('use-starts')?.value||'', prevEnds=$('use-ends')?.value||'', wasDirty=formDirty;
+              draw();
+              const sel=$('use-asset');
+              if (sel && prevAsset) {
+                if (!sel.disabled && [...sel.options].some(o=>o.value===prevAsset)) {
+                  sel.value=prevAsset;
+                  sel.dispatchEvent(new Event('change'));
+                  if (wasDirty && prevStarts && prevEnds && $('use-starts') && $('use-ends')) {
+                    $('use-starts').value=prevStarts;
+                    $('use-ends').value=prevEnds;
+                  }
+                } else {
+                  msg('管理员已更新发布清单，原选项已停用或移除，请重新选择。');
+                }
+              }
+              formDirty=wasDirty;
+            }
+          } else if ((next!==signature||force)&&!['library','questions','guide','feedback'].includes(active)) {
+            draw();
+          }
+        }
+        catalogSig=nextCatSig;
         signature=next;
       } catch(e) {
         if (ticket!==version||locked) return;

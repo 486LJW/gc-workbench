@@ -55,9 +55,25 @@
         <button type="button" class="text-action" id="activity-refresh">刷新</button>
         <button type="button" class="text-action" id="activity-history" hidden>已删除记录</button>
         <button type="button" class="pill primary" id="activity-use">切换活动</button>
+        <button type="button" class="pill primary" id="wb-activity-new" hidden>发布活动</button>
+        <button type="button" class="text-action" id="wb-activity-edit" hidden>编辑活动</button>
+        <button type="button" class="text-action danger" id="wb-activity-delete" hidden>删除活动</button>
       </div>
       <p id="activity-info"></p>
       <p id="activity-status" role="status" hidden></p>
+    </section>
+    <section id="resource-publish" aria-label="清单发布" hidden>
+      <div class="dispatch-row">
+        <label for="wb-catalog-choice" id="wb-catalog-label">可预约设备清单</label>
+        <select id="wb-catalog-choice"></select>
+        <button type="button" class="text-action" id="wb-catalog-refresh">刷新</button>
+        <button type="button" class="pill primary" id="wb-catalog-new">发布设备</button>
+        <button type="button" class="text-action" id="wb-catalog-edit" hidden>编辑</button>
+        <button type="button" class="text-action" id="wb-catalog-toggle" hidden>停用</button>
+        <button type="button" class="text-action danger" id="wb-catalog-delete" hidden>删除</button>
+      </div>
+      <p id="wb-catalog-info" hidden></p>
+      <p id="wb-catalog-status" role="status" hidden></p>
     </section>
     <section id="lobby" aria-label="成员工作台" hidden>
       <div class="console">
@@ -152,6 +168,56 @@
         <button type="button" class="dismiss" id="history-close" aria-label="关闭记录">×</button></div>
       <p class="fine">仅展示本地工作簿中的报名与签到。仍可在「学期与场次」调取已标注的历史记录。</p>
       <div id="history-list"></div>
+    </dialog>
+    <dialog class="center-dialog" id="wb-activity-box" aria-labelledby="wb-activity-heading">
+      <div class="center-head"><h2 id="wb-activity-heading">发布活动</h2>
+        <button type="button" class="dismiss" id="wb-event-cancel" aria-label="关闭发布活动">×</button></div>
+      <form id="wb-activity-form" autocomplete="off">
+        <label>活动名称<input id="wb-event-name" required maxlength="40" placeholder="例如：电路焊接入门带练"></label>
+        <p id="wb-event-kind-hint" class="fine" hidden></p>
+        <label>活动日期<input id="wb-event-day" type="date" min="1000-01-01" max="9999-12-31" required></label>
+        <div class="cloud-fields">
+          <label>开始（北京）<input id="wb-event-starts" type="time" required></label>
+          <label>结束（北京）<input id="wb-event-ends" type="time" required></label>
+        </div>
+        <div class="cloud-fields">
+          <label>场地<input id="wb-event-place" required maxlength="60" placeholder="例如：工创中心 B201"></label>
+          <label>名额（人）<input id="wb-event-capacity" type="number" min="1" max="99999" required placeholder="例如：20"></label>
+        </div>
+        <label>活动说明（选填）<textarea id="wb-event-description" rows="3" maxlength="2000" placeholder="补充活动内容、注意事项或携带物品"></textarea></label>
+        <p id="wb-event-source" class="fine"></p>
+        <p class="notice bad" id="wb-event-error" role="alert" hidden></p>
+        <div class="actions"><button type="submit" id="wb-event-save" class="pill primary">确认发布</button></div>
+      </form>
+    </dialog>
+    <dialog class="center-dialog" id="wb-catalog-box" aria-labelledby="wb-catalog-heading">
+      <div class="center-head"><h2 id="wb-catalog-heading">发布可预约设备</h2>
+        <button type="button" class="dismiss" id="wb-cat-cancel" aria-label="关闭清单编辑">×</button></div>
+      <form id="wb-catalog-form" autocomplete="off">
+        <label id="wb-cat-import-wrap" hidden>从本页记录快速带入（选填）<select id="wb-cat-import"></select></label>
+        <div class="cloud-fields">
+          <label id="wb-cat-asset-label">设备编号<input id="wb-cat-asset" required maxlength="40" placeholder="例如：EQ-01"></label>
+          <label id="wb-cat-name-label">设备名称<input id="wb-cat-name" required maxlength="60" placeholder="例如：3D 打印机 A1"></label>
+        </div>
+        <div id="wb-cat-booking-fields">
+          <div class="cloud-fields">
+            <label>可预约开始（北京）<input id="wb-cat-start" type="time" value="00:00" required></label>
+            <label>可预约结束（北京）<input id="wb-cat-end" type="time" value="23:59" required></label>
+          </div>
+          <label>单次最长预约（小时，1–8）<input id="wb-cat-max-hours" type="number" min="1" max="8" value="8" required></label>
+        </div>
+        <div id="wb-cat-loan-fields" hidden>
+          <div class="cloud-fields">
+            <label>可借数量（1–999）<input id="wb-cat-quantity" type="number" min="1" max="999" value="1" required></label>
+            <label>单次最长借用（天，1–7）<input id="wb-cat-max-days" type="number" min="1" max="7" value="7" required></label>
+          </div>
+        </div>
+        <label>使用规则说明（选填）<textarea id="wb-cat-rules" rows="3" maxlength="500" placeholder="例如：仅限实验室使用，使用前确认耗材与安全培训"></textarea></label>
+        <label class="cloud-check"><input type="checkbox" id="wb-cat-enabled" checked>立即启用（成员端可见并可选择）</label>
+        <p id="wb-cat-source" class="fine"></p>
+        <p class="notice bad" id="wb-cat-error" role="alert" hidden></p>
+        <div class="actions"><button type="submit" id="wb-cat-save" class="pill primary">确认发布</button></div>
+      </form>
     </dialog>
     <dialog class="center-dialog" id="my-box" aria-labelledby="my-heading">
       <div class="center-head">

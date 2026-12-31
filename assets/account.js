@@ -19,6 +19,7 @@ window.Account = (() => {
   const usersKey = prefix + ':users';
   const tasksKey = prefix + ':tasks';
   const activitiesKey = prefix + ':activities';
+  const catalogKey = prefix + ':catalog';
   const adminWorkbenchKey = prefix + ':admin-workbench';
   const bookKey = id => prefix + ':workbook:' + id;
   const eventKey = prefix + ':logout';
@@ -53,8 +54,13 @@ window.Account = (() => {
     ['GC_RESOURCE_DURATION','单次时长超出上限（设备预约最长 8 小时，仪器借用最长 7 天）。'],
     ['GC_RESOURCE_QUOTA','已达到同时占用配额上限（预约最多 3 项，借用最多 2 项），请先办结已有记录。'],
     ['GC_RESOURCE_LOAN','当前存在逾期未还仪器，请先归还后再登记新的借用。'],
-    ['GC_RESOURCE_BUSY','此编号在所选时段已被占用或有逾期未还记录，请换时段或联系负责人。'],
+    ['GC_RESOURCE_BUSY','此编号在所选时段已被占用或已达可借数量上限（含逾期未还），请换时段或联系负责人。'],
+    ['GC_RESOURCE_UNPUBLISHED','该设备或仪器未在管理员发布清单中（或已停用/删除），只能从已发布清单中选择。'],
+    ['GC_RESOURCE_RULE','所选时段不符合管理员设置的可预约时段规则，请调整时间后重试。'],
     ['GC_RESOURCE_STATE','没有可操作的记录，请刷新后核对。'],
+    ['GC_CATALOG_INPUT','请核对资产编号、名称、时段、时长上限、数量与规则说明。'],
+    ['GC_CATALOG_DUPLICATE','该资产编号已存在于发布清单中，请勿重复发布或直接编辑原条目。'],
+    ['GC_CATALOG_CONFLICT','该发布条目已被修改或删除，请刷新后重新核对。'],
     ['GC_NOTICE_STATE','请检查公告内容或刷新后重试。'],
     ['GC_APPLY_INPUT','请检查必填项、日期和时段。数量须为正整数，金额须大于零且至多两位小数。'],
     ['GC_APPLY_CONFLICT','记录已更新或无权操作，本次未更改。请重新核对状态。'],
@@ -293,7 +299,7 @@ window.Account = (() => {
       if (e.key===eventKey && e.newValue && JSON.parse(e.newValue).id===readSession()?.id) {
         reset();
         callback();
-      } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===activitiesKey || e.key===null)) callback();
+      } else if (demo && (e.key===usersKey || e.key===tasksKey || e.key===activitiesKey || e.key===catalogKey || e.key===null)) callback();
     });
     addEventListener('pageshow',e=>{ if (e.persisted) callback(); });
     document.addEventListener('visibilitychange',()=>{ if (!document.hidden) callback(); });
@@ -946,6 +952,79 @@ window.Account = (() => {
       row.cancelled_at=ts;row.checked_at=null;row.removed_at=ts;row.removed_by=actorId;row.remove_reason=reason;
     });
   }
+  const localCatalog=()=>JSON.parse(localStorage.getItem(catalogKey)||'[]');
+  async function resourceCatalog(kind=null) {
+    checkConfig();
+    const vKind=kind==null||kind===''?null:String(kind).trim().toLowerCase();
+    if (vKind!==null&&!['booking','loan'].includes(vKind)) taskError('GC_CATALOG_INPUT');
+    if (!demo) return rpc('gc_resource_catalog_list',vKind?{p_kind:vKind}:{});
+    const actor=localActor(records()), isMgr=actor.role==='admin', localNow=beijing(), uses=service().resources;
+    return localCatalog()
+      .filter(c=>(!vKind||c.kind===vKind)&&(isMgr||c.enabled))
+      .map(c=>({...c,active_count:uses.filter(r=>normKey(r.asset)===normKey(c.asset)&&!r.closed_at&&(r.kind==='loan'||r.ends>localNow)).length}))
+      .sort((a,b)=>a.kind.localeCompare(b.kind)||Number(b.enabled)-Number(a.enabled)||a.asset.localeCompare(b.asset)||a.id.localeCompare(b.id));
+  }
+  async function saveResourceCatalog({id=null,revision=0,kind,asset,name,available_start='00:00',available_end='23:59',max_hours=8,max_days=7,quantity=1,rules='',enabled=true}) {
+    checkConfig();
+    if (demo) localActor(records(),true);
+    kind=String(kind??'').trim().toLowerCase();
+    asset=normAsset(asset);
+    name=String(name??'').trim();
+    available_start=String(available_start||'00:00').trim();
+    available_end=String(available_end||'23:59').trim();
+    max_hours=Number(max_hours??8);
+    max_days=Number(max_days??7);
+    quantity=kind==='booking'?1:Number(quantity??1);
+    rules=String(rules??'').trim();
+    enabled=Boolean(enabled);
+    if (!['booking','loan'].includes(kind)||!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)
+        ||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||hasInvisible(name)||hasInvisible(rules)
+        ||rules.length>500||!validTime(available_start)||!validTime(available_end)||available_end<=available_start
+        ||!Number.isInteger(max_hours)||max_hours<1||max_hours>8
+        ||!Number.isInteger(max_days)||max_days<1||max_days>7
+        ||!Number.isInteger(quantity)||quantity<1||quantity>999||(kind==='booking'&&quantity!==1))
+      taskError('GC_CATALOG_INPUT');
+    if (!demo) return rpc('gc_save_resource_catalog',{
+      p_id:id,p_revision:revision,p_kind:kind,p_asset:asset,p_name:name,
+      p_available_start:available_start,p_available_end:available_end,
+      p_max_hours:max_hours,p_max_days:max_days,p_quantity:quantity,p_rules:rules,p_enabled:enabled
+    });
+    return localChange(()=>{
+      localActor(records(),true);
+      const rows=localCatalog(), idx=rows.findIndex(c=>c.id===id);
+      if (id?(rows[idx]?.revision!==revision||rows[idx]?.kind!==kind):revision!==0) taskError('GC_CATALOG_CONFLICT');
+      const assetKey=normKey(asset);
+      if (rows.some(c=>normKey(c.asset)===assetKey&&c.id!==id)) taskError('GC_CATALOG_DUPLICATE');
+      const item={id:id||crypto.randomUUID(),kind,asset,name,available_start,available_end,max_hours,max_days,quantity,rules,enabled,revision:revision+1,updated_at:now()};
+      if (id) rows[idx]=item; else rows.push(item);
+      localStorage.setItem(catalogKey,JSON.stringify(rows));
+      return item;
+    });
+  }
+  async function setResourceCatalogEnabled(id,revision,enabled) {
+    checkConfig();
+    if (!id||!Number.isInteger(revision)||revision<1||typeof enabled!=='boolean') taskError('GC_CATALOG_INPUT');
+    if (!demo) return rpc('gc_set_resource_catalog_enabled',{p_id:id,p_revision:revision,p_enabled:enabled});
+    return localChange(()=>{
+      localActor(records(),true);
+      const rows=localCatalog(), item=rows.find(c=>c.id===id&&c.revision===revision);
+      if (!item) taskError('GC_CATALOG_CONFLICT');
+      Object.assign(item,{enabled,revision:revision+1,updated_at:now()});
+      localStorage.setItem(catalogKey,JSON.stringify(rows));
+      return {...item};
+    });
+  }
+  async function deleteResourceCatalog(id,revision) {
+    checkConfig();
+    if (!id||!Number.isInteger(revision)||revision<1) taskError('GC_CATALOG_INPUT');
+    if (!demo) return rpc('gc_delete_resource_catalog',{p_id:id,p_revision:revision});
+    return localChange(()=>{
+      localActor(records(),true);
+      const rows=localCatalog();
+      if (!rows.some(c=>c.id===id&&c.revision===revision)) taskError('GC_CATALOG_CONFLICT');
+      localStorage.setItem(catalogKey,JSON.stringify(rows.filter(c=>c.id!==id)));
+    });
+  }
   async function useResource({kind,asset,name,starts,ends}) {
     checkConfig();
     asset=normAsset(asset);
@@ -961,6 +1040,16 @@ window.Account = (() => {
         taskError('GC_RESOURCE_WINDOW');
       if ((kind==='booking'&&endMs-startMs>8*3600000) || (kind==='loan'&&endMs-startMs>7*86400000))
         taskError('GC_RESOURCE_DURATION');
+      const cat=localCatalog().find(c=>c.kind===kind&&normKey(c.asset)===normKey(asset)&&c.enabled);
+      if (!cat) taskError('GC_RESOURCE_UNPUBLISHED');
+      if (kind==='booking') {
+        if (endMs-startMs>Math.min(8,cat.max_hours)*3600000) taskError('GC_RESOURCE_DURATION');
+        if ((cat.available_start!=='00:00'||cat.available_end!=='23:59')&&(
+          starts.slice(0,10)!==ends.slice(0,10)||starts.slice(11)<cat.available_start||ends.slice(11)>cat.available_end))
+          taskError('GC_RESOURCE_RULE');
+      } else if (endMs-startMs>Math.min(7,cat.max_days)*86400000) {
+        taskError('GC_RESOURCE_DURATION');
+      }
       if (kind==='loan' && data.resources.some(r=>r.user_id===id&&r.kind==='loan'&&!r.closed_at&&r.ends<=localNow))
         taskError('GC_RESOURCE_LOAN');
       if (kind==='booking' && data.resources.filter(r=>r.user_id===id&&r.kind==='booking'&&!r.closed_at&&r.ends>localNow).length>=3)
@@ -969,9 +1058,10 @@ window.Account = (() => {
         taskError('GC_RESOURCE_QUOTA');
       if (data.resources.filter(r=>r.user_id===id&&Date.parse(r.created_at)>=nowMs-3600000).length>=10)
         taskError('GC_RATE_LIMIT');
-      if (data.resources.some(r=>normKey(r.asset)===normKey(asset)&&!r.closed_at&&r.starts<ends&&
-           (starts<r.ends||r.kind==='loan'&&r.ends<=localNow))) taskError('GC_RESOURCE_BUSY');
-      data.resources.unshift({id:crypto.randomUUID(),user_id:id,kind,asset,name,starts,ends,created_at:now(),closed_at:null,closed_by:null,close_reason:''});
+      const busyCount=data.resources.filter(r=>normKey(r.asset)===normKey(cat.asset)&&!r.closed_at&&r.starts<ends&&
+        (starts<r.ends||(r.kind==='loan'&&r.ends<=localNow))).length;
+      if (busyCount>=(kind==='loan'?cat.quantity:1)) taskError('GC_RESOURCE_BUSY');
+      data.resources.unshift({id:crypto.randomUUID(),user_id:id,kind,asset:cat.asset,name:cat.name,starts,ends,created_at:now(),closed_at:null,closed_by:null,close_reason:''});
     });
   }
   async function closeResource(id) {
@@ -1009,6 +1099,7 @@ window.Account = (() => {
     });
   }
   return Object.freeze({myParticipation,adminParticipation,enroll,adminRemoveEnrollment,useResource,closeResource,adminCloseResource,setNotice,
+    resourceCatalog,saveResourceCatalog,setResourceCatalogEnabled,deleteResourceCatalog,
     adminWorkbench,setAdminWorkbench,normKey,normAsset,
     saveApplication,withdrawApplication,myApplications,adminApplications,reviewApplications,
     applicationStats,exportApplications,applicationDetail,memberSubmissions,deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
