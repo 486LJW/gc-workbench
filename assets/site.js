@@ -365,7 +365,12 @@
                   $(key).hidden=key!==id;
                   $(key+'-tab').setAttribute('aria-pressed',String(key===id));
                 }
-                $(id+'-tab')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+                const activeTab=$(id+'-tab');
+                if (activeTab?.scrollIntoView) requestAnimationFrame(()=>{
+                  const rect=activeTab.getBoundingClientRect();
+                  if (rect.top<0 || rect.bottom>innerHeight || rect.left<0 || rect.right>innerWidth)
+                    activeTab.scrollIntoView({block:'nearest',inline:'nearest'});
+                });
                 if (id!=='accounts') say();
                 if (!$('protected').hidden) {
                   history.replaceState(null,'',location.pathname+'#'+id);

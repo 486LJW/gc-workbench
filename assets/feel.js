@@ -3,8 +3,8 @@
 (()=>{
   if (!window.MutationObserver||!window.matchMedia) return;
   const control='button,a[href],summary,select,[role="button"],[role="tab"],[role="switch"],input:is([type="button"],[type="submit"],[type="radio"],[type="checkbox"]),label[for]';
-  const rowSelector='tbody tr,.review-row,.request-link,.event-card,.task-card,.book-pick,.collection .tool-list a,.record,.book-metric,.task-item,.task-row,details,.response-card';
-  const digits='[id^="metric-"],#apply-stats dd,.meter dd,#review-count,#pending-count,#my-apply-count,.metric strong,.kpi strong,.stat strong,.value b,.stat-value';
+  const rowSelector='tbody tr,.review-row,.request-link,.event-card,.task-card,.book-pick,.collection .tool-list a,.record,.book-metric,.task-item,.task-row,details,.response-card,.todo-item,.feed-row,.overview-sync-item,.catalog-card,.service-card,.cloud-record';
+  const digits='[id^="metric-"],#apply-stats dd,.meter dd,#review-count,#pending-count,#my-apply-count,.metric strong,.kpi strong,.kpi-card strong,.stat strong,.value b,.stat-value,.growth-grid dd,.member-real-metrics dd';
   const spring='cubic-bezier(.22,1.38,.36,1)';
   const glass='cubic-bezier(.18,.78,.2,1)';
   const css=`
@@ -22,7 +22,7 @@
 }
 @media screen and (prefers-reduced-motion:no-preference) {
   html:not([data-gc-fx=off]) body :is(${control}){
-    transition-property:transform,opacity!important;transition-duration:.36s,.18s!important;transition-timing-function:${spring},ease-out!important;
+    transition-property:transform,opacity,background-color,color,border-color,box-shadow!important;transition-duration:.36s,.18s,.22s,.2s,.22s,.28s!important;transition-timing-function:${spring},ease-out,ease,ease,ease,ease!important;
   }
   @media (hover:hover) and (pointer:fine) {
     html:not([data-gc-fx=off]) body :is(button:not(#reveal,.mode-button,.launch-card),a[href],summary,[role=tab]:not(.mode-button)):not(:disabled,:active,[data-gc-down],.skip):hover{transform:translate3d(0,-1.5px,0)}
@@ -30,7 +30,7 @@
     html:not([data-gc-fx=off]) body :is(.tool-list a,.item,.book-pick,.book-metric):not(:active,[data-gc-down]):hover{transform:translate3d(0,-3px,0) scale(1.006)}
   }
   html:not([data-gc-fx=off]) body :is(${control}):not(:disabled):is(:active,[data-gc-down]){
-    transform:scale(.956)!important;opacity:.83!important;transition-duration:65ms,50ms!important;transition-timing-function:ease-out!important
+    transform:scale(.956)!important;opacity:.83!important;transition-duration:65ms,50ms,80ms,80ms,80ms,80ms!important;transition-timing-function:ease-out!important
   }
   html:not([data-gc-fx=off]) body :is(.request-link,.tool-list a,.item,.book-pick):is(:active,[data-gc-down]){transform:scale(.981)!important}
   html:not([data-gc-fx=off]) body #reveal:is(:active,[data-gc-down]){transform:translateY(-50%) scale(.94)!important}
@@ -129,7 +129,7 @@
         const b=button.getBoundingClientRect();
         if (!b.width) return;
         const frames=[{transform:'translate3d('+(a.left-b.left)+'px,'+(a.top-b.top)+'px,0) scaleX('+a.width/b.width+')'},{transform:'none'}];
-        if (nav.matches('.choices,.panels')) animate(button,frames,355,{pseudoElement:'::after'});
+        if (nav.matches('.choices,.panels')&&win.getComputedStyle(button,'::after').display!=='none') animate(button,frames,355,{pseudoElement:'::after'});
         else {
           const line=doc.createElement('span');
           Object.assign(line.style,{position:'fixed',pointerEvents:'none',zIndex:50,background:'#3289ed',borderRadius:'3px',
@@ -155,7 +155,7 @@
         for (const node of addedNodes) {
           if (node.nodeType!==1||node.matches('svg,style,script,.gc-glint')) continue;
           if (arrive(node)&&rows.size<12) rows.add(node);
-          if (target.id==='apply-stats') numbers.add(node.querySelector('dd'));
+          if (target.matches('#apply-stats,.growth-grid,.member-real-metrics')) numbers.add(node.querySelector('dd'));
         }
       }
       let index=0;
