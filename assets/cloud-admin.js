@@ -161,17 +161,41 @@ function cloudRecords(raw) {
   return {groups,totals,records};
 }
 
-function setupCloudAdmin(verify,applications) {
+function setupCloudAdmin(verify,applications,selectPanel) {
   const $=id=>document.getElementById(id), api=window.Account;
   const {el,code,brief,stamp,download}=CloudView;
   let picked=null;
   let active='', version=0, reading=0, accounts=[], snapshot=null, model=null, page=0, editing=null;
+  let memberReal=null, memberDataFilter='all', activityRows=[], activityFilter='all';
+  let catalogRows=[], catalogFilter='all', catalogEditing=null, catalogSelected=new Set();
+  let overviewData=null, feedFilter='all';
+  const enrollLabels={joined:'已报名',waiting:'候补中',checked:'已签到',cancelled:'已取消',removed:'活动已撤下',kicked:'已清退'};
+  const appStatusLabels={pending:'待社团审批',approved:'社团已通过',rejected:'社团已驳回',withdrawn:'已撤回'};
+  const schoolStatusLabels={pending:'待学校审批',approved:'学校已通过',rejected:'学校已驳回'};
+  const appKindLabels={equipment:'设备借用',material:'物资领用',room:'场地使用',event:'活动立项',budget:'经费预算',training:'培训带练',other:'其他'};
+  const feedTypeLabels={enrollment:'报名签到',booking:'设备预约',loan:'仪器借还',application:'申请审批',task:'任务提交',workbook:'工作簿同步'};
+  const bjStamp=iso=>iso?new Date(Date.parse(iso)+28800000).toISOString().slice(0,16).replace('T',' '):'';
+  const bjToday=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
+  const csvQuote=v=>{
+    const raw=String(v??'');
+    return '"'+(/^[\s\uFEFF]*[=+\-@]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
+  };
+  function downloadCSV(filename,header,rows) {
+    const line=vals=>vals.map(csvQuote).join(',');
+    const csv=[line(header),...rows.map(line)].join('\r\n');
+    const a=el('a');
+    a.download=filename;
+    a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }
   const action=(title,fn,cls='text-action')=>{
     const b=el('button',title,cls);
     b.type='button'; b.onclick=fn; return b;
   };
   function say(id,message='',bad=false) {
     const box=$(id);
+    if (!box) return;
     box.textContent=message;
     box.hidden=!message;
     box.classList.toggle('bad',bad);
@@ -182,10 +206,85 @@ function setupCloudAdmin(verify,applications) {
       verify();
     } else say(id,api.message(e),true);
   }
-  function clearBook(message='选择成员查看记录。') {
+
+  // ==================== 1. 管理概览 ====================
+  function drawOverview() {
+    if (!overviewData) return;
+    const d=overviewData;
+    $('overview-stamp').textContent='更新于 '+stamp(d.as_of)+' · 今日活跃 '+d.active_today+' 人 · 近 7 日活跃 '+d.active_week+' 人';
+    $('ov-pending-approvals').textContent=String(d.pending_approvals);
+    $('ov-school-pending').textContent='待学校审批 '+d.school_pending_approvals+' 项';
+    $('ov-active-tasks').textContent=String(d.active_tasks);
+    $('ov-pending-subs').textContent='待提交 '+d.pending_task_submissions+' 人次';
+    $('ov-overdue-loans').textContent=String(d.overdue_loans);
+    $('ov-catalog-info').textContent='已下发目录 '+d.catalog_enabled+' / '+d.catalog_total+' 项 · 在借 '+d.active_loans+' 笔';
+    $('ov-members-total').textContent=String(d.members_total);
+    $('ov-sync-info').textContent='已启用 '+d.members_enabled+' 人 · 已同步工作簿 '+d.synced_workbooks+' 份';
+
+    const feedBox=$('overview-feed');
+    feedBox.replaceChildren();
+    const feedItems=(d.recent_feed||[]).filter(item=>{
+      if (feedFilter==='all') return true;
+      if (feedFilter==='resource') return item.type==='booking'||item.type==='loan';
+      return item.type===feedFilter;
+    });
+    for (const item of feedItems) {
+      const btn=action('',()=>openMember(item.user_id),'feed-row');
+      const head=el('div','','feed-head');
+      head.append(el('span',feedTypeLabels[item.type]||item.type,'task-state '+(item.status==='overdue'||item.status==='rejected'?'withdrawn':item.status==='checked'||item.status==='approved'||item.status==='synced'?'finished':'active')),
+        el('strong',item.email),el('small',bjStamp(item.at)+' 北京'));
+      const body=el('p',item.title+' · '+item.detail,'fine');
+      btn.append(head,body);
+      feedBox.append(btn);
+    }
+    if (!feedItems.length) feedBox.append(el('p',d.recent_feed?.length?'当前筛选下暂无动态。':'尚无成员动态。成员报名、借用、申请或登录同步后会实时显示在这里。','center-empty'));
+
+    const actBox=$('overview-activities');
+    actBox.replaceChildren();
+    for (const a of d.recent_activities||[]) {
+      const row=el('article','','overview-mini-item');
+      row.append(el('strong',a.name),el('p',a.day+' '+a.starts+'–'+a.ends+' · '+a.place,'fine'),
+        el('p','已报名 '+a.enrolled_count+' / '+a.capacity+' 人 · 已签到 '+a.checked_count+' 人','fine'));
+      actBox.append(row);
+    }
+    if (!(d.recent_activities||[]).length) actBox.append(el('p','暂无已发布活动。点击上方「发布活动」即可下发到成员端。','center-empty'));
+
+    const syncBox=$('overview-syncs');
+    syncBox.replaceChildren();
+    for (const s of d.recent_syncs||[]) {
+      const btn=action('',()=>openMember(s.user_id),'overview-sync-item');
+      btn.append(el('strong',s.email),el('small','同步于 '+stamp(s.synced_at)));
+      syncBox.append(btn);
+    }
+    if (!(d.recent_syncs||[]).length) syncBox.append(el('p','暂无工作簿同步记录。成员登录工作台后将自动同步。','center-empty'));
+  }
+
+  for (const b of document.querySelectorAll('[data-feed-kind]')) {
+    b.onclick=()=>{
+      feedFilter=b.dataset.feedKind;
+      for (const o of document.querySelectorAll('[data-feed-kind]')) o.setAttribute('aria-pressed',String(o===b));
+      drawOverview();
+    };
+  }
+  for (const b of document.querySelectorAll('[data-jump]')) {
+    b.onclick=()=>selectPanel?.(b.dataset.jump);
+  }
+  if ($('overview-new-event')) $('overview-new-event').onclick=()=>{
+    selectPanel?.('activities');
+    edit(null);
+  };
+  if ($('overview-new-catalog')) $('overview-new-catalog').onclick=()=>selectPanel?.('catalog');
+  if ($('overview-refresh')) $('overview-refresh').onclick=()=>load();
+
+  // ==================== 2. 成员与数据（真实业务数据 + 工作簿双线） ====================
+  function clearBook(message='选择左侧或上方的成员查看真实业务数据与工作簿记录。') {
     reading++;
-    picked=snapshot=model=null;
+    picked=snapshot=model=memberReal=null;
     applications?.member(null);
+    if ($('member-real-panel')) $('member-real-panel').hidden=true;
+    if ($('member-real-metrics')) $('member-real-metrics').replaceChildren();
+    if ($('member-real-list')) $('member-real-list').replaceChildren();
+    if ($('member-data-query')) $('member-data-query').value='';
     $('book-content').hidden=true;
     $('book-empty').hidden=false;
     $('book-empty').textContent=message;
@@ -194,22 +293,169 @@ function setupCloudAdmin(verify,applications) {
     $('book-keyword').value='';
     $('book-download').disabled=false;
   }
+  function filteredRoster() {
+    const query=$('book-search').value.trim().toLowerCase();
+    const filterVal=$('book-filter')?.value||'all';
+    return accounts.filter(row=>{
+      if (query && !row.email.toLowerCase().includes(query)) return false;
+      const hasBiz=(row.enrollments||0)+(row.bookings||0)+(row.loans||0)+(row.applications||0)+(row.submissions||0)>0;
+      if (filterVal==='has_data') return hasBiz;
+      if (filterVal==='synced') return !!row.synced_at;
+      if (filterVal==='unsynced') return !row.synced_at;
+      if (filterVal==='overdue') return (row.overdue||0)>0;
+      return true;
+    });
+  }
   function roster() {
     const query=$('book-search').value.trim().toLowerCase();
-    const matches=accounts.filter(row=>row.email.toLowerCase().includes(query));
+    const filterVal=$('book-filter')?.value||'all';
+    const matches=filteredRoster();
     const synced=accounts.filter(r=>r.synced_at).length;
-    $('books-count').textContent='共 '+accounts.length+' 人 · 已同步 '+synced+' · 未同步 '+(accounts.length-synced)+
-      (query?' · 匹配 '+matches.length+' 人':'');
+    const withBiz=accounts.filter(r=>(r.enrollments||0)+(r.bookings||0)+(r.loans||0)+(r.applications||0)+(r.submissions||0)>0).length;
+    $('books-count').textContent='共 '+accounts.length+' 人 · 有业务记录 '+withBiz+' · 已同步 '+synced+' · 未同步 '+(accounts.length-synced)+
+      (query||filterVal!=='all'?' · 匹配 '+matches.length+' 人':'');
     const list=$('books-list');
     list.replaceChildren();
     for (const row of matches) {
       const b=action('',()=>read(row),'book-pick');
-      b.append(el('b',row.email),el('small',(row.enabled?'':'已停用 · ')+(row.synced_at?'最近同步 '+stamp(row.synced_at):'尚未同步')));
+      const bizLine='报名 '+(row.enrollments||0)+' · 预约 '+(row.bookings||0)+' · 借用 '+(row.loans||0)+' · 申请 '+(row.applications||0)+' · 任务 '+(row.submissions||0)+
+        ((row.overdue||0)?' · 逾期 '+row.overdue:'');
+      const syncLine=(row.enabled?'':'已停用 · ')+(row.synced_at?'最近同步 '+stamp(row.synced_at):'尚未同步');
+      b.append(el('b',row.email),el('small',bizLine,'member-biz-line'),el('small',syncLine));
       b.setAttribute('aria-pressed',String(picked===row.user_id));
       list.append(b);
     }
     if (!matches.length) list.append(el('p',accounts.length?'没有匹配账号。':'还没有成员。成员注册后会显示在这里。','center-empty'));
   }
+  function buildMemberRealRows(data) {
+    const items=[];
+    for (const e of data.enrollments||[]) {
+      const a=e.activity||{};
+      items.push({
+        kind:'enrollment',badge:enrollLabels[e.status]||e.status,
+        tone:e.status==='checked'?'finished':e.status==='waiting'?'waiting':e.status==='kicked'?'withdrawn':'active',
+        title:(a.name||'活动')+' · '+(a.day||'')+(a.starts?' '+a.starts+'–'+a.ends:''),
+        detail:[a.place?'场地 '+a.place:'',e.joined_at?'报名 '+bjStamp(e.joined_at):'',e.checked_at?'签到 '+bjStamp(e.checked_at):'',
+          e.removed_at?'清退 '+bjStamp(e.removed_at)+(e.remove_reason?'（'+e.remove_reason+'）':''):e.cancelled_at?'取消 '+bjStamp(e.cancelled_at):''].filter(Boolean).join(' · '),
+        at:e.checked_at||e.joined_at||''
+      });
+    }
+    for (const r of data.resources||[]) {
+      const isLoan=r.kind==='loan';
+      const st=r.closed_at?(isLoan?'已归还':'已取消'):r.is_overdue?'逾期未还':(isLoan?'借用中':'已预约');
+      items.push({
+        kind:isLoan?'loan':'booking',badge:st,
+        tone:r.is_overdue?'withdrawn':r.closed_at?'finished':isLoan?'waiting':'active',
+        title:(isLoan?'仪器借用':'设备预约')+' · '+r.asset+' · '+r.name,
+        detail:[r.starts.replace('T',' ')+' 至 '+r.ends.replace('T',' '),r.closed_at?'办结 '+bjStamp(r.closed_at)+(r.close_reason?'（'+r.close_reason+'）':''):''].filter(Boolean).join(' · '),
+        at:r.closed_at||r.created_at||''
+      });
+    }
+    for (const a of data.applications||[]) {
+      const f=a.fields||{};
+      const stText=a.school_status?appStatusLabels[a.status]+' / '+schoolStatusLabels[a.school_status]:(appStatusLabels[a.status]||a.status);
+      items.push({
+        kind:'application',badge:stText,
+        tone:(a.school_status==='rejected'||a.status==='rejected')?'withdrawn':(a.school_status==='approved'||a.status==='approved')?'finished':'waiting',
+        title:(appKindLabels[a.kind]||a.kind)+' · '+(f.name||f.place||f.purpose||'申请'),
+        detail:[f.purpose?'用途：'+f.purpose:'',a.submitted_at?'提交 '+bjStamp(a.submitted_at):'',
+          a.reviewed_at?'社团审('+a.reviewer_email+')：'+(a.opinion||'未填意见'):'',
+          a.school_reviewed_at?'学校审('+a.school_reviewer_email+')：'+(a.school_opinion||'未填意见'):a.school_status==='pending'?'已上报学校待审':''].filter(Boolean).join(' · '),
+        at:a.school_reviewed_at||a.reviewed_at||a.submitted_at||'',
+        appId:a.id
+      });
+    }
+    for (const s of data.submissions||[]) {
+      items.push({
+        kind:'task',badge:s.withdrawn_at?'已提交（任务已撤回）':'已提交',tone:'finished',
+        title:s.title,
+        detail:'提交于 '+bjStamp(s.submitted_at)+' 北京 · '+(s.note||'已标记完成'),
+        at:s.submitted_at||''
+      });
+    }
+    for (const n of data.notices||[]) {
+      items.push({
+        kind:'notice',badge:'中心公告',tone:'active',
+        title:'通知公告 · '+bjStamp(n.posted_at),
+        detail:n.body,
+        at:n.posted_at||''
+      });
+    }
+    items.sort((a,b)=>(b.at||'').localeCompare(a.at||''));
+    return items;
+  }
+  function drawMemberReal() {
+    if (!memberReal||!memberReal.profile) return;
+    const {profile,summary}=memberReal;
+    $('member-real-panel').hidden=false;
+    $('member-real-owner').textContent=profile.email;
+    $('member-real-meta').textContent=(profile.enabled?'已启用':'已停用')+' · 打开工作台 '+profile.opens+' 次'+(profile.workbook_synced_at?' · 工作簿同步于 '+stamp(profile.workbook_synced_at):' · 工作簿尚未同步');
+    const metricsBox=$('member-real-metrics');
+    metricsBox.replaceChildren();
+    const pairs=[
+      ['活动报名 / 签到',(summary.enrollments||0)+' / '+(summary.checked||0)],
+      ['设备预约',(summary.bookings||0)+' 次'],
+      ['仪器借还 / 逾期',(summary.loans||0)+' / '+(summary.overdue_loans||0)],
+      ['申请 / 获批',(summary.applications||0)+' / '+(summary.approved_apps||0)],
+      ['任务提交 / 待办',(summary.submissions||0)+' / '+(summary.tasks_pending||0)],
+      ['候补 / 待校审',(summary.waiting||0)+' / '+(summary.school_pending_apps||0)]
+    ];
+    for (const [k,v] of pairs) {
+      const box=el('div');
+      box.append(el('dt',k),el('dd',v));
+      metricsBox.append(box);
+    }
+    const q=($('member-data-query')?.value||'').trim().toLowerCase();
+    const allItems=buildMemberRealRows(memberReal);
+    const visibleItems=allItems.filter(it=>{
+      if (memberDataFilter!=='all'&&it.kind!==memberDataFilter) return false;
+      if (q && !(it.title+' '+it.detail+' '+it.badge).toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const list=$('member-real-list');
+    list.replaceChildren();
+    for (const it of visibleItems) {
+      const card=el('article','','cloud-record');
+      card.append(el('span',it.badge,'task-state '+it.tone),el('strong',it.title),el('p',it.detail,'prose'));
+      if (it.appId && applications?.openDetail) {
+        card.append(action('查看审批与报批单 ›',()=>applications.openDetail(it.appId)));
+      }
+      list.append(card);
+    }
+    if (!visibleItems.length) {
+      list.append(el('p',allItems.length?'当前筛选条件下没有记录。':'该成员尚无活动报名、设备预约、仪器借还、申请或任务提交记录。','center-empty'));
+    }
+  }
+  for (const b of document.querySelectorAll('[data-mdata-kind]')) {
+    b.onclick=()=>{
+      memberDataFilter=b.dataset.mdataKind;
+      for (const o of document.querySelectorAll('[data-mdata-kind]')) o.setAttribute('aria-pressed',String(o===b));
+      drawMemberReal();
+    };
+  }
+  if ($('member-data-query')) $('member-data-query').oninput=()=>drawMemberReal();
+  if ($('member-data-export')) $('member-data-export').onclick=()=>{
+    if (!memberReal?.profile) return;
+    const rows=buildMemberRealRows(memberReal).map(it=>[
+      memberReal.profile.email,feedTypeLabels[it.kind]||it.kind,it.badge,it.title,it.detail,bjStamp(it.at)
+    ]);
+    downloadCSV('成员业务明细-'+memberReal.profile.email+'-'+bjToday()+'.csv',
+      ['成员邮箱','业务类别','状态','主题','明细','时间（北京）'],rows);
+    say('books-notice','已导出 '+memberReal.profile.email+' 的 '+rows.length+' 条真实业务明细 CSV。');
+  };
+  if ($('members-export')) $('members-export').onclick=()=>{
+    const list=filteredRoster();
+    if (!list.length) return say('books-notice','当前筛选下没有可导出的成员记录。',true);
+    const rows=list.map(r=>[
+      r.email,r.enabled?'已启用':'已停用',r.enrollments||0,r.checked||0,r.bookings||0,r.loans||0,r.overdue||0,
+      r.applications||0,r.approved_apps||0,r.submissions||0,r.tasks_pending||0,
+      r.synced_at?bjStamp(r.synced_at):'尚未同步',r.last_activity_at?bjStamp(r.last_activity_at):''
+    ]);
+    downloadCSV('工创成员数据汇总-'+bjToday()+'.csv',
+      ['成员邮箱','账号状态','活动报名','已签到','设备预约','仪器借还','逾期未还','提交申请','已通过申请','任务提交','待办任务','工作簿最近同步（北京）','最近业务动态（北京）'],rows);
+    say('books-notice','已导出 '+rows.length+' 名成员的真实数据汇总 CSV。');
+  };
+
   function records(index=0) {
     if (!model) return;
     page=index;
@@ -237,27 +483,33 @@ function setupCloudAdmin(verify,applications) {
   }
   async function read(row) {
     say('books-notice');
-    clearBook('正在读取工作簿…');
+    clearBook(row.synced_at?'正在读取真实业务数据与工作簿…':row.email+' 尚未同步工作簿快照。成员登录后会自动同步，上方已直接展示其真实业务数据。');
     picked=row.user_id;
+    memberDataFilter='all';
+    for (const o of document.querySelectorAll('[data-mdata-kind]')) o.setAttribute('aria-pressed',String(o.dataset.mdataKind==='all'));
     applications?.member(row);
     roster();
-    if (!row.synced_at) {
-      $('book-empty').textContent=row.email+' 尚未同步。成员打开工作台并提交更改后，记录会自动同步到这里。';
-      return;
-    }
     const ticket=reading;
     try {
-      const data=await api.adminWorkbook(row.user_id);
+      const [realData,bookData]=await Promise.all([
+        api.adminMemberData(row.user_id),
+        row.synced_at?api.adminWorkbook(row.user_id):Promise.resolve(null)
+      ]);
       if (ticket!==reading) return;
-      if (!data || data.user_id!==row.user_id) return clearBook('记录已变更，请刷新列表。');
-      snapshot=data;
-      row.synced_at=data.synced_at;
+      memberReal=realData;
+      drawMemberReal();
+      if (!row.synced_at || !bookData || bookData.user_id!==row.user_id) {
+        $('book-empty').textContent=row.email+' 尚未同步工作簿快照。成员登录后会自动同步，上方已直接展示其真实业务数据。';
+        return;
+      }
+      snapshot=bookData;
+      row.synced_at=bookData.synced_at;
       roster();
       $('book-owner').textContent=row.email;
       $('book-time').textContent='同步于 '+stamp(snapshot.synced_at);
       $('book-content').hidden=false;
       $('book-empty').hidden=true;
-      try { model=cloudRecords(data.workbook); }
+      try { model=cloudRecords(bookData.workbook); }
       catch {
         $('book-note').textContent='工作簿校验失败，无法汇总。请联系成员核对原件。';
         return;
@@ -279,6 +531,12 @@ function setupCloudAdmin(verify,applications) {
       if (ticket===reading) {clearBook();problem('books-notice',e);}
     }
   }
+  async function openMember(userId) {
+    selectPanel?.('members');
+    await load();
+    const target=accounts.find(r=>r.user_id===userId);
+    if (target) await read(target);
+  }
   $('book-download').onclick=async()=>{
     if (!snapshot) return;
     const ticket=reading;
@@ -293,11 +551,16 @@ function setupCloudAdmin(verify,applications) {
     finally { if (ticket===reading) $('book-download').disabled=false; }
   };
   $('book-search').oninput=()=>{
-    const query=$('book-search').value.trim().toLowerCase();
-    if (picked && !accounts.some(row=>row.user_id===picked && row.email.toLowerCase().includes(query))) clearBook();
+    if (picked && !filteredRoster().some(row=>row.user_id===picked)) clearBook();
+    roster();
+  };
+  if ($('book-filter')) $('book-filter').onchange=()=>{
+    if (picked && !filteredRoster().some(row=>row.user_id===picked)) clearBook();
     roster();
   };
   $('book-category').onchange=$('book-keyword').oninput=()=>records();
+
+  // ==================== 3. 活动管理 ====================
   const fields=['name','day','starts','ends','place','capacity','description'];
   const syncEventHint=()=>{
     const hint=$('event-kind-hint');
@@ -309,11 +572,11 @@ function setupCloudAdmin(verify,applications) {
   $('event-name').addEventListener('input',syncEventHint);
   function edit(row=null) {
     editing=row;
-    const todayBeijing=new Date(Date.now()+28800000).toISOString().slice(0,10);
+    const todayBeijing=bjToday();
     for (const key of fields) $('event-'+key).value=row?.[key]??(key==='day'?todayBeijing:'');
     syncEventHint();
     $('event-heading').textContent=row?'编辑活动':'发布活动';
-    $('event-source').textContent=row?code(row)+' · 保存后成员工作簿将自动更新，已登记的名单和收支保留。':'每场活动使用固定编号。活动时间按北京时间填写，结束须在当日。';
+    $('event-source').textContent=row?code(row)+' · 保存后自动同步成员端与工作簿，已登记的报名和记录保留。':'每场活动使用固定编号，按北京时间填写，发布后成员端自动可见。';
     $('event-save').textContent=row?'保存修改':'确认发布';
     say('event-error');
     $('event-box').showModal();
@@ -336,92 +599,310 @@ function setupCloudAdmin(verify,applications) {
       const row=await api.saveActivity({...changes,id:editing?.id,revision:editing?.revision});
       if (active!=='activities') return;
       $('event-box').close();
-      await load('已'+(editing?'更新':'发布')+'「'+row.name+'」。');
+      await load('已'+(editing?'更新':'发布')+'「'+row.name+'」，已自动下发至成员端。');
     } catch(e) { if (active==='activities') problem('event-error',e); }
     finally {btn.disabled=$('event-cancel').disabled=false;}
   };
   $('event-box').addEventListener('cancel',e=>{if ($('event-save').disabled) e.preventDefault();});
   async function remove(row,button) {
-    if (!window.confirm('删除「'+row.name+'」？成员将不再看到发布项，已登记的记录保留并标注为已删除。')) return;
+    if (!window.confirm('删除「'+row.name+'」？成员端将不再看到该活动，已登记的报名与签到记录保留。')) return;
     button.disabled=true;
     try {
       await api.deleteActivity(row.id,row.revision);
-      if (active==='activities') await load('已删除「'+row.name+'」。');
+      if (active==='activities') await load('已删除「'+row.name+'」，已登记记录已保留。');
     } catch (e) {if (active==='activities') problem('events-notice',e);}
     finally {button.disabled=false;}
   }
-  function events(rows) {
+  function drawActivities() {
     const list=$('events-list');
     list.replaceChildren();
+    const today=bjToday(), q=($('events-query')?.value||'').trim().toLowerCase();
+    const rows=activityRows.filter(r=>{
+      if (activityFilter==='upcoming' && r.day<today) return false;
+      if (activityFilter==='past' && r.day>=today) return false;
+      if (q && !(r.name+' '+r.place+' '+code(r)+' '+r.description).toLowerCase().includes(q)) return false;
+      return true;
+    });
     for (const row of rows) {
       const card=el('article','','event-card'), info=el('div'), buttons=el('div','','row-actions');
+      const badges=el('div','','dispatch-badges');
+      badges.append(el('span',row.day>=today?'已下发成员端':'已过活动日期','task-state '+(row.day>=today?'finished':'muted')));
+      if (/培训|带练/.test(row.name)) badges.append(el('span','同步培训带练','task-state active'));
       const source=el('p',code(row)+' · 第 '+row.revision+' 版 · 更新于 '+stamp(row.updated_at),'fine');
       source.title=row.id;
-      info.append(el('h3',row.name),el('p',brief(row)+'（北京）','event-brief'),source);
+      info.append(badges,el('h3',row.name),el('p',brief(row)+'（北京）','event-brief'),source);
       if (row.description) info.append(el('p',row.description,'prose'));
       const del=action('删除',()=>remove(row,del),'text-action danger');
       buttons.append(action('编辑',()=>edit(row)),del);
       card.append(info,buttons);list.append(card);
     }
-    if (!rows.length) list.append(el('p','还没有活动。点击「发布活动」后，成员的工作台会自动接收。','center-empty'));
+    if (!rows.length) list.append(el('p',activityRows.length?'没有匹配的活动，请调整筛选条件。':'还没有活动。点击「发布活动」后，成员的工作台会自动接收。','center-empty'));
   }
-  async function directory() {
-    const [users,stamps]=await Promise.all([api.list(),api.adminWorkbooks()]);
-    const times=new Map(stamps.map(row=>[row.user_id,row.synced_at]));
-    return users.filter(u=>u.role==='member'||times.has(u.id)).map(({id,email,enabled})=>({
-      user_id:id,email,enabled,synced_at:times.get(id)??null
-    })).sort((a,b)=>(b.synced_at||'').localeCompare(a.synced_at||'')||a.email.localeCompare(b.email));
+  for (const b of document.querySelectorAll('[data-ev-filter]')) {
+    b.onclick=()=>{
+      activityFilter=b.dataset.evFilter;
+      for (const o of document.querySelectorAll('[data-ev-filter]')) o.setAttribute('aria-pressed',String(o===b));
+      drawActivities();
+    };
   }
+  if ($('events-query')) $('events-query').oninput=()=>drawActivities();
+
+  // ==================== 4. 设备与仪器目录管理页 ====================
+  function filteredCatalog() {
+    const q=($('cat-query')?.value||'').trim().toLowerCase();
+    return catalogRows.filter(c=>{
+      if (catalogFilter==='booking'&&c.kind!=='booking') return false;
+      if (catalogFilter==='loan'&&c.kind!=='loan') return false;
+      if (catalogFilter==='enabled'&&!c.enabled) return false;
+      if (catalogFilter==='disabled'&&c.enabled) return false;
+      if (q && !(c.asset+' '+c.name+' '+c.rules).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+  function updateCatalogSelection(shown) {
+    const checkAll=$('cat-select-all');
+    if (!checkAll) return;
+    const count=shown.filter(c=>catalogSelected.has(c.id)).length;
+    checkAll.disabled=!shown.length;
+    checkAll.checked=!!count&&count===shown.length;
+    checkAll.indeterminate=!!count&&count<shown.length;
+    $('cat-selected-count').textContent='已选 '+catalogSelected.size+' 项';
+    const pickedItems=catalogRows.filter(c=>catalogSelected.has(c.id));
+    $('cat-batch-enable').disabled=!pickedItems.some(c=>!c.enabled);
+    $('cat-batch-disable').disabled=!pickedItems.some(c=>c.enabled);
+  }
+  function drawCatalog() {
+    const list=$('cat-list');
+    if (!list) return;
+    list.replaceChildren();
+    const bookTotal=catalogRows.filter(c=>c.kind==='booking').length;
+    const bookOn=catalogRows.filter(c=>c.kind==='booking'&&c.enabled).length;
+    const loanTotal=catalogRows.filter(c=>c.kind==='loan').length;
+    const loanOn=catalogRows.filter(c=>c.kind==='loan'&&c.enabled).length;
+    $('cat-summary').textContent='可预约设备 '+bookTotal+' 台（已下发 '+bookOn+'） · 可借仪器 '+loanTotal+' 项（已下发 '+loanOn+'）';
+    const shown=filteredCatalog();
+    for (const c of shown) {
+      const card=el('article','','catalog-card');
+      const pick=el('input');
+      pick.type='checkbox';pick.checked=catalogSelected.has(c.id);
+      pick.setAttribute('aria-label','选择 '+c.asset+' '+c.name);
+      pick.onchange=()=>{if (pick.checked) catalogSelected.add(c.id);else catalogSelected.delete(c.id);updateCatalogSelection(shown);};
+      const info=el('div');
+      const badges=el('div','','dispatch-badges');
+      badges.append(
+        el('span',c.kind==='booking'?'可预约设备':'可借仪器','task-state active'),
+        el('span',c.enabled?'已下发成员端':'已停用 · 成员端隐藏','task-state '+(c.enabled?'finished':'withdrawn'))
+      );
+      const spec=c.kind==='booking'
+        ?'可预约时段 '+(c.available_start==='00:00'&&c.available_end==='23:59'?'全天（00:00–23:59）':c.available_start+'–'+c.available_end)+'（北京） · 单次最长 '+c.max_hours+' 小时 · 当前有效预约 '+(c.active_count||0)
+        :'可借数量 '+c.quantity+' 件（当前在借 '+(c.active_count||0)+'） · 单次最长 '+c.max_days+' 天';
+      info.append(badges,el('h3',c.asset+' · '+c.name),el('p',spec,'event-brief'),
+        el('p','第 '+c.revision+' 版 · 更新于 '+stamp(c.updated_at),'fine'));
+      if (c.rules) info.append(el('p','使用规则：'+c.rules,'prose'));
+      const buttons=el('div','','row-actions');
+      const editBtn=action('编辑',()=>openCatalogModal(c.kind,c));
+      const toggleBtn=action(c.enabled?'停用':'启用',async()=>{
+        if (!window.confirm((c.enabled?'停用':'启用')+'「'+c.asset+' · '+c.name+'」？'+(c.enabled?'停用后成员端立即隐藏，已登记记录保留。':'启用后成员端立即可选择。'))) return;
+        toggleBtn.disabled=true;
+        try {
+          await api.setResourceCatalogEnabled(c.id,c.revision,!c.enabled);
+          await load((c.enabled?'已停用':'已启用')+'「'+c.asset+' · '+c.name+'」，成员端已同步更新。');
+        } catch(e) { problem('cat-notice',e); }
+        finally { toggleBtn.disabled=false; }
+      });
+      const delBtn=action('删除',async()=>{
+        if (!window.confirm('删除「'+c.asset+' · '+c.name+'」？成员端将同步移除，已有的预约/借还记录保留。')) return;
+        delBtn.disabled=true;
+        try {
+          await api.deleteResourceCatalog(c.id,c.revision);
+          catalogSelected.delete(c.id);
+          await load('已删除「'+c.asset+' · '+c.name+'」，历史记录已保留。');
+        } catch(e) { problem('cat-notice',e); }
+        finally { delBtn.disabled=false; }
+      },'text-action danger');
+      buttons.append(editBtn,toggleBtn,delBtn);
+      card.append(pick,info,buttons);
+      list.append(card);
+    }
+    if (!shown.length) list.append(el('p',catalogRows.length?'没有匹配的目录条目，请调整筛选条件。':'还没有已发布的设备或仪器。点击上方「发布可预约设备」或「发布可借仪器」即可下发至成员端。','center-empty'));
+    updateCatalogSelection(shown);
+  }
+  function openCatalogModal(kind,row=null) {
+    const box=$('admin-catalog-box');
+    if (!box) return;
+    catalogEditing=row?{...row}:{kind};
+    const booking=(row?.kind||kind)==='booking';
+    $('adm-cat-heading').textContent=(row?'编辑':'发布')+(booking?'可预约设备':'可借仪器');
+    $('adm-cat-asset-label').firstChild.textContent=booking?'设备编号':'仪器编号';
+    $('adm-cat-name-label').firstChild.textContent=booking?'设备名称':'仪器名称';
+    $('adm-cat-asset').placeholder=booking?'例如：EQ-01':'例如：INS-01';
+    $('adm-cat-name').placeholder=booking?'例如：3D 打印机 A1':'例如：数字示波器';
+    $('adm-cat-booking-fields').hidden=!booking;
+    $('adm-cat-loan-fields').hidden=booking;
+    $('adm-cat-start').required=$('adm-cat-end').required=$('adm-cat-max-hours').required=booking;
+    $('adm-cat-quantity').required=$('adm-cat-max-days').required=!booking;
+    $('adm-cat-asset').value=row?.asset||'';
+    $('adm-cat-name').value=row?.name||'';
+    $('adm-cat-start').value=row?.available_start||'00:00';
+    $('adm-cat-end').value=row?.available_end||'23:59';
+    $('adm-cat-max-hours').value=String(row?.max_hours??8);
+    $('adm-cat-quantity').value=String(row?.quantity??1);
+    $('adm-cat-max-days').value=String(row?.max_days??7);
+    $('adm-cat-rules').value=row?.rules||'';
+    $('adm-cat-enabled').checked=row?!!row.enabled:true;
+    $('adm-cat-source').textContent=booking
+      ?'启用后自动下发至成员端「设备 → 预约设备」，并校验时段与单次时长上限。'
+      :'启用后自动下发至成员端「设备 → 仪器借还」，并按可借数量与最长天数校验。';
+    $('adm-cat-save').textContent=row?'保存修改':'确认发布';
+    say('adm-cat-error');
+    box.showModal();
+  }
+  if ($('cat-new-booking')) $('cat-new-booking').onclick=()=>openCatalogModal('booking',null);
+  if ($('cat-new-loan')) $('cat-new-loan').onclick=()=>openCatalogModal('loan',null);
+  if ($('cat-refresh')) $('cat-refresh').onclick=()=>load();
+  if ($('adm-cat-cancel')) $('adm-cat-cancel').onclick=()=>$('admin-catalog-box').close();
+  if ($('adm-cat-asset')) $('adm-cat-asset').onblur=()=>{$('adm-cat-asset').value=api.normAsset($('adm-cat-asset').value);};
+  if ($('adm-cat-form')) $('adm-cat-form').onsubmit=async ev=>{
+    ev.preventDefault();
+    const btn=$('adm-cat-save');
+    if (btn.disabled || active!=='catalog') return;
+    const kind=catalogEditing?.kind||'booking';
+    const asset=api.normAsset($('adm-cat-asset').value);
+    const name=$('adm-cat-name').value.trim();
+    $('adm-cat-asset').value=asset;
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)) {
+      $('adm-cat-asset').focus();
+      return say('adm-cat-error','编号请以字母或数字开头，仅含字母、数字、点、短横线或下划线。',true);
+    }
+    const payload={
+      id:catalogEditing?.id||null,revision:catalogEditing?.revision||0,kind,asset,name,
+      available_start:kind==='booking'?$('adm-cat-start').value:'00:00',
+      available_end:kind==='booking'?$('adm-cat-end').value:'23:59',
+      max_hours:kind==='booking'?Number($('adm-cat-max-hours').value):8,
+      max_days:kind==='loan'?Number($('adm-cat-max-days').value):7,
+      quantity:kind==='loan'?Number($('adm-cat-quantity').value):1,
+      rules:$('adm-cat-rules').value.trim(),
+      enabled:$('adm-cat-enabled').checked
+    };
+    if (kind==='booking' && payload.available_start>=payload.available_end) {
+      $('adm-cat-end').focus();
+      return say('adm-cat-error','可预约结束时间须晚于开始时间（北京时间）。',true);
+    }
+    btn.disabled=$('adm-cat-cancel').disabled=true;
+    say('adm-cat-error');
+    try {
+      const saved=await api.saveResourceCatalog(payload);
+      if (active!=='catalog') return;
+      $('admin-catalog-box').close();
+      await load('已'+(catalogEditing?.id?'更新':'发布')+'「'+saved.asset+' · '+saved.name+'」，成员端已自动同步。');
+    } catch(e) { if (active==='catalog') problem('adm-cat-error',e); }
+    finally { btn.disabled=$('adm-cat-cancel').disabled=false; }
+  };
+  for (const b of document.querySelectorAll('[data-cat-filter]')) {
+    b.onclick=()=>{
+      catalogFilter=b.dataset.catFilter;
+      for (const o of document.querySelectorAll('[data-cat-filter]')) o.setAttribute('aria-pressed',String(o===b));
+      drawCatalog();
+    };
+  }
+  if ($('cat-query')) $('cat-query').oninput=()=>drawCatalog();
+  if ($('cat-select-all')) $('cat-select-all').onchange=()=>{
+    const shown=filteredCatalog();
+    for (const c of shown) {
+      if ($('cat-select-all').checked) catalogSelected.add(c.id);
+      else catalogSelected.delete(c.id);
+    }
+    drawCatalog();
+  };
+  async function batchToggleCatalog(targetEnabled) {
+    const items=catalogRows.filter(c=>catalogSelected.has(c.id)&&c.enabled!==targetEnabled);
+    if (!items.length) return;
+    if (!window.confirm('确定批量'+(targetEnabled?'启用':'停用')+'选中的 '+items.length+' 项目录？')) return;
+    $('cat-batch-enable').disabled=$('cat-batch-disable').disabled=true;
+    try {
+      for (const item of items) await api.setResourceCatalogEnabled(item.id,item.revision,targetEnabled);
+      catalogSelected.clear();
+      await load('已批量'+(targetEnabled?'启用':'停用')+' '+items.length+' 项，成员端已同步更新。');
+    } catch(e) { problem('cat-notice',e); }
+  }
+  if ($('cat-batch-enable')) $('cat-batch-enable').onclick=()=>batchToggleCatalog(true);
+  if ($('cat-batch-disable')) $('cat-batch-disable').onclick=()=>batchToggleCatalog(false);
+
+  // ==================== 5. 统一加载与刷新 ====================
   async function load(message='',background=false) {
-    const members=active==='members';
-    if (!members && active!=='activities') return;
-    const ticket=++version, type=members?'books':'events';
+    if (!['overview','members','activities','catalog'].includes(active)) return;
+    const ticket=++version;
+    const typeMap={overview:'overview',members:'books',activities:'events',catalog:'cat'};
+    const type=typeMap[active];
     const button=$(type+'-refresh'), box=type+'-notice';
-    button.disabled=true;
+    if (button) button.disabled=true;
     if (!background) say(box);
     try {
-      const rows=await (members?directory():api.activities());
-      if (ticket!==version) return;
-      if (members) {
+      if (active==='overview') {
+        const data=await api.adminOverview();
+        if (ticket!==version) return;
+        overviewData=data;
+        drawOverview();
+      } else if (active==='members') {
+        const rows=await api.adminMembersOverview();
+        if (ticket!==version) return;
         const selected=rows.find(r=>r.user_id===picked);
         const prior=accounts.find(r=>r.user_id===picked);
         accounts=rows;
         if (!selected) clearBook();
         roster();
-        if (selected && (!background||prior?.synced_at!==selected.synced_at)) await read(selected);
-      } else events(rows);
-      if (message || $(box).classList.contains('bad')) say(box,message);
-    } catch (e) { if (ticket===version) {if (!background) clearBook(); problem(box,e);} }
-    finally { if (ticket===version) button.disabled=false; }
+        if (selected && (!background || prior?.synced_at!==selected.synced_at || prior?.last_activity_at!==selected.last_activity_at)) {
+          await read(selected);
+        }
+      } else if (active==='activities') {
+        const rows=await api.activities();
+        if (ticket!==version) return;
+        activityRows=rows;
+        drawActivities();
+      } else if (active==='catalog') {
+        const rows=await api.resourceCatalog();
+        if (ticket!==version) return;
+        catalogRows=rows;
+        for (const id of [...catalogSelected]) if (!rows.some(r=>r.id===id)) catalogSelected.delete(id);
+        drawCatalog();
+      }
+      if (message || $(box)?.classList.contains('bad')) say(box,message);
+    } catch (e) { if (ticket===version) {if (!background && active==='members') clearBook(); problem(box,e);} }
+    finally { if (ticket===version && button) button.disabled=false; }
   }
   $('events-refresh').onclick=$('books-refresh').onclick=()=>load();
-  function updateDirectory() {
-    if (active==='members' && !document.hidden && !$('books-refresh').disabled) load('',true);
+  function updateLive() {
+    if (['overview','members','catalog'].includes(active) && !document.hidden) load('',true);
   }
   addEventListener('storage',e=>{
-    if (api.mode==='demo' && e.key?.includes(':workbook:')) updateDirectory();
+    if (api.mode==='demo' && (e.key?.includes(':workbook:') || /:(participation|applications|activities|tasks|catalog)$/.test(e.key||''))) updateLive();
   });
-  setInterval(updateDirectory,15000);
+  setInterval(updateLive,15000);
   function select(key) {
     version++;
     active=key;
-    clearBook();
-    accounts=[];
-    $('book-search').value='';
-    $('books-list').replaceChildren();
-    $('events-list').replaceChildren();
-    $('books-count').textContent='';
-    say('books-notice');say('events-notice');
+    if (key!=='members') clearBook();
+    if (key==='members') {
+      accounts=[];
+      $('book-search').value='';
+      if ($('book-filter')) $('book-filter').value='all';
+      $('books-list').replaceChildren();
+      $('books-count').textContent='';
+    }
+    if (key==='activities') $('events-list').replaceChildren();
+    if (key==='catalog') { catalogSelected.clear(); $('cat-list')?.replaceChildren(); }
+    say('books-notice');say('events-notice');say('cat-notice');say('overview-notice');
     return load();
   }
   function lock() {
     select('');
-    editing=null;
-    if ($('event-box').open) $('event-box').close();
+    editing=null;catalogEditing=null;overviewData=null;
+    if ($('event-box')?.open) $('event-box').close();
+    if ($('admin-catalog-box')?.open) $('admin-catalog-box').close();
     for (const key of fields) $('event-'+key).value='';
   }
-  return {select,lock,refresh(){
-    if (!active) active=['members','activities'].find(k=>!$(k).hidden)||'';
-    if (!$('event-box').open) return load('',true);
+  return {select,lock,openMember,refresh(){
+    if (!active) active=['overview','members','activities','catalog'].find(k=>$(k)&&!$(k).hidden)||'';
+    if (!$('event-box')?.open && !$('admin-catalog-box')?.open) return load('',true);
   }};
 }

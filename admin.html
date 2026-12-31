@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' about:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>管理后台 · 工创工作台</title>
+  <title>管理中心 · 工创工作台</title>
   <link rel="icon" href="assets/mark.svg">
   <link rel="stylesheet" href="assets/site.css">
   <link rel="stylesheet" href="assets/center.css">
@@ -35,34 +35,123 @@
     <header class="mast dark">
       <div class="wrap bar">
         <a class="logo" href="index.html"><img src="assets/mark.svg" width="32" height="32" alt="">工创中心</a>
-        <div class="ident"><span data-mode class="mode" hidden>正在检查配置</span><a href="app.html">工作台</a><button type="button" data-exit>退出</button></div>
+        <div class="ident">
+          <span data-mode class="mode" hidden>正在检查配置</span>
+          <a href="app.html" id="header-tools-link" data-admin-only>管理工具</a>
+          <button type="button" data-exit>退出</button>
+        </div>
       </div>
     </header>
     <main class="manager">
       <div class="manager-intro dark">
         <div class="lights" aria-hidden="true"></div>
         <div class="wrap">
-          <h1>管理后台</h1>
-          <p>管理员　<span data-email></span></p>
-          <nav class="panels" aria-label="后台功能">
-            <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="true">用户管理</button>
+          <h1 id="admin-heading">管理中心</h1>
+          <p><span id="admin-role-label">管理员</span>　<span data-email></span></p>
+        </div>
+      </div>
+      <div class="admin-nav-bar dark">
+        <div class="wrap">
+          <nav class="panels" aria-label="管理导航">
+            <button type="button" id="overview-tab" aria-controls="overview" aria-pressed="true" data-admin-only>概览</button>
+            <button type="button" id="members-tab" aria-controls="members" aria-pressed="false" data-admin-only>成员与数据</button>
+            <button type="button" id="activities-tab" aria-controls="activities" aria-pressed="false" data-admin-only>活动</button>
+            <button type="button" id="catalog-tab" aria-controls="catalog" aria-pressed="false" data-admin-only>设备与仪器目录</button>
             <button type="button" id="approvals-tab" aria-controls="approvals" aria-pressed="false">申请审批<span id="review-count" hidden></span></button>
-            <button type="button" id="members-tab" aria-controls="members" aria-pressed="false">成员数据</button>
-            <button type="button" id="activities-tab" aria-controls="activities" aria-pressed="false">活动管理</button>
-            <button type="button" id="tasks-tab" aria-controls="tasks" aria-pressed="false">任务中心</button>
-            <button type="button" id="stats-tab" aria-controls="stats" aria-pressed="false">数据汇总</button>
-            <button type="button" id="awards-tab" aria-controls="awards" aria-pressed="false">奖状生成</button>
+            <button type="button" id="tasks-tab" aria-controls="tasks" aria-pressed="false" data-admin-only>任务</button>
+            <button type="button" id="notices-tab" aria-controls="notices" aria-pressed="false" data-admin-only>通知</button>
+            <button type="button" id="stats-tab" aria-controls="stats" aria-pressed="false" data-admin-only>统计</button>
+            <button type="button" id="awards-tab" aria-controls="awards" aria-pressed="false" data-admin-only>奖状</button>
+            <button type="button" id="accounts-tab" aria-controls="accounts" aria-pressed="false" data-admin-only>账号权限</button>
+            <a href="app.html" id="tools-tab" class="panel-link" data-admin-only>管理工具</a>
           </nav>
         </div>
       </div>
       <div class="wrap manager-body">
-        <p class="demo-note" data-demo hidden>演示账号仅保存在此浏览器中。请用示例数据体验各项操作。</p>
+        <p class="demo-note" data-demo hidden>演示账号仅保存在此浏览器中。请用示例数据体验各项管理操作。</p>
         <p id="notice" class="notice" role="status" hidden></p>
-        <section id="accounts" aria-labelledby="accounts-tab">
+
+        <section id="overview" class="cloud-panel" aria-labelledby="overview-tab">
+          <div class="center-head">
+            <div>
+              <h2>管理概览</h2>
+              <p class="fine" id="overview-stamp">正在汇总待办事项与成员动态…</p>
+            </div>
+            <div class="center-tools">
+              <button type="button" id="overview-refresh" class="pill secondary">刷新概览</button>
+              <button type="button" id="overview-new-event" class="pill primary">发布活动</button>
+              <button type="button" id="overview-new-catalog" class="pill secondary">管理设备/仪器</button>
+              <a href="app.html" class="text-action" id="overview-tools-link">打开 19 项管理工具 ›</a>
+            </div>
+          </div>
+          <p id="overview-notice" class="notice" role="status" hidden></p>
+          <div class="overview-kpis" id="overview-kpis" aria-label="核心待办与指标">
+            <button type="button" class="kpi-card" data-jump="approvals">
+              <span class="kpi-label">待社团审批</span>
+              <strong id="ov-pending-approvals">0</strong>
+              <small id="ov-school-pending">待学校审批 0 项</small>
+            </button>
+            <button type="button" class="kpi-card" data-jump="tasks">
+              <span class="kpi-label">进行中任务</span>
+              <strong id="ov-active-tasks">0</strong>
+              <small id="ov-pending-subs">待提交 0 人次</small>
+            </button>
+            <button type="button" class="kpi-card" data-jump="catalog">
+              <span class="kpi-label">逾期未还仪器</span>
+              <strong id="ov-overdue-loans">0</strong>
+              <small id="ov-catalog-info">已下发目录 0 项</small>
+            </button>
+            <button type="button" class="kpi-card" data-jump="members">
+              <span class="kpi-label">成员人数</span>
+              <strong id="ov-members-total">0</strong>
+              <small id="ov-sync-info">已同步工作簿 0 份</small>
+            </button>
+          </div>
+          <div class="overview-grid">
+            <section class="surface overview-feed-box" aria-labelledby="ov-feed-heading">
+              <div class="center-head">
+                <h3 id="ov-feed-heading">最近成员动态</h3>
+                <div class="segments" id="ov-feed-filter" role="group" aria-label="按动态类型筛选">
+                  <button type="button" data-feed-kind="all" aria-pressed="true">全部</button>
+                  <button type="button" data-feed-kind="enrollment" aria-pressed="false">报名签到</button>
+                  <button type="button" data-feed-kind="resource" aria-pressed="false">设备借还</button>
+                  <button type="button" data-feed-kind="application" aria-pressed="false">申请审批</button>
+                  <button type="button" data-feed-kind="task" aria-pressed="false">任务</button>
+                  <button type="button" data-feed-kind="workbook" aria-pressed="false">同步</button>
+                </div>
+              </div>
+              <div id="overview-feed"></div>
+            </section>
+            <div class="overview-side">
+              <section class="surface" aria-labelledby="ov-act-heading">
+                <div class="center-head">
+                  <h3 id="ov-act-heading">最近活动</h3>
+                  <button type="button" class="text-action" data-jump="activities">全部活动 ›</button>
+                </div>
+                <div id="overview-activities"></div>
+              </section>
+              <section class="surface" aria-labelledby="ov-sync-heading">
+                <div class="center-head">
+                  <h3 id="ov-sync-heading">最近同步</h3>
+                  <button type="button" class="text-action" data-jump="members">成员与数据 ›</button>
+                </div>
+                <div id="overview-syncs"></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section id="accounts" aria-labelledby="accounts-tab" hidden>
           <div class="user-head">
-            <h2>注册用户<span id="total"></span></h2>
+            <h2>账号与权限<span id="total"></span></h2>
             <div class="search-row">
               <input id="query" type="search" aria-label="按邮箱搜索" placeholder="搜索邮箱" autocomplete="off">
+              <select id="role-filter" aria-label="按角色筛选">
+                <option value="all">全部角色</option>
+                <option value="member">普通成员</option>
+                <option value="school">学校审批人</option>
+                <option value="admin">管理员</option>
+              </select>
               <select id="state" aria-label="按账号状态筛选"><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select>
               <button class="refresh" aria-label="刷新列表" title="刷新列表" type="button" id="refresh"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6"/></svg></button>
             </div>
@@ -75,78 +164,125 @@
             </table>
             <p id="empty" role="status">正在读取列表…</p>
           </div>
-          <p class="fine">打开次数按工作台成功加载计数（含 5 分钟防刷频控）。概要由服务端按真实报名、签到、借用与获批申请聚合，时间按本机时区显示。</p>
+          <p class="fine">可指定非管理员账号为「学校审批人」（仅能查看已上报学校的申请并审批，不可改其他管理数据）。打开次数按工作台成功加载计数（含 5 分钟防刷频控），概要由服务端聚合。</p>
         </section>
+
         <section id="approvals" class="cloud-panel" aria-labelledby="approvals-tab" hidden>
           <div class="center-head">
-            <div><h2>申请审批</h2><p class="fine" id="review-summary" role="status">正在读取申请…</p></div>
+            <div><h2 id="approvals-heading">申请审批</h2><p class="fine" id="review-summary" role="status">正在读取申请…</p></div>
             <div class="center-tools"><button type="button" class="text-action" id="review-refresh">刷新</button>
               <button class="pill secondary" id="review-export" type="button" disabled>导出汇总</button></div>
           </div>
           <div class="review-filters">
-            <label>申请状态<select id="review-status"></select></label>
+            <label>社团状态<select id="review-status"></select></label>
+            <label>学校审批<select id="review-school-status"></select></label>
             <label>申请类型<select id="review-kind"></select></label>
             <label>成员账号<select id="review-user"><option value="">全部成员</option></select></label>
             <label>提交日期从<input id="review-from" type="date"></label>
             <label>至<input id="review-to" type="date"></label>
-            <label>搜索<input type="search" id="review-query" placeholder="账号、编号、内容或意见"></label>
+            <label class="review-query-field">搜索<input type="search" id="review-query" placeholder="账号、编号、内容、社团或学校意见"></label>
           </div>
           <div class="request-toolbar">
-            <label class="review-all"><input id="review-all" type="checkbox">本页待审批</label>
+            <label class="review-all"><input id="review-all" type="checkbox"><span id="review-all-label">本页待审批</span></label>
             <span class="fine" id="review-selected" role="status"></span>
             <button type="button" class="text-action" id="review-reset">重置筛选</button>
+            <button type="button" class="pill secondary" id="batch-escalate" hidden disabled>批量上报学校</button>
             <button type="button" class="pill secondary" id="batch-reject" disabled>批量驳回</button>
             <button type="button" class="pill primary" id="batch-approve" disabled>批量通过</button>
           </div>
           <p id="review-message" class="notice" role="status" hidden></p>
           <div id="review-list" class="surface"></div>
           <div id="review-pages" class="pager"></div>
-
         </section>
+
         <section id="members" class="cloud-panel" aria-labelledby="members-tab" hidden>
           <div class="center-head">
-            <div><h2>成员数据</h2><p class="fine">全部成员及最近同步时间，选中账号可查看工作簿，时间按本机时区显示。请妥善保管明文下载文件。</p></div>
-            <button type="button" id="books-refresh" class="pill secondary">刷新</button>
+            <div><h2>成员与数据</h2><p class="fine">直接汇总成员真实业务数据（报名签到、设备预约、仪器借还、申请审批、任务提交）与自动同步的工作簿快照，两条线均实时可见并支持导出。</p></div>
+            <div class="center-tools">
+              <button type="button" id="members-export" class="pill secondary">导出全员汇总 CSV</button>
+              <button type="button" id="books-refresh" class="pill secondary">刷新</button>
+            </div>
           </div>
           <p id="books-notice" class="notice" role="status" hidden></p>
           <div class="book-grid">
             <section class="surface book-index" aria-label="全部成员账号">
               <input id="book-search" type="search" aria-label="搜索成员邮箱" placeholder="搜索成员邮箱" autocomplete="off">
+              <select id="book-filter" aria-label="筛选成员数据状态">
+                <option value="all">全部成员</option>
+                <option value="has_data">有业务记录</option>
+                <option value="synced">已同步工作簿</option>
+                <option value="unsynced">未同步工作簿</option>
+                <option value="overdue">有逾期未还</option>
+              </select>
               <p class="fine" id="books-count"></p>
               <div id="books-list"></div>
             </section>
-            <section class="surface" id="book-reader" aria-label="工作簿记录">
-              <section id="member-history" aria-label="申请与任务提交" hidden></section>
-              <p class="center-empty" id="book-empty">选择左侧或上方的成员查看记录。</p>
-              <div id="book-content" hidden>
-                <div class="center-head"><div><h3 id="book-owner"></h3><p class="fine" id="book-time"></p></div>
-                  <button class="text-action" type="button" id="book-download">下载原始 JSON</button></div>
-                <div id="book-metrics"></div>
-                <div class="cloud-filters">
-                  <select id="book-category" aria-label="选择记录分区"></select>
-                  <input id="book-keyword" type="search" aria-label="搜索记录" placeholder="搜索代号、场次或物品" autocomplete="off">
+            <section class="surface" id="book-reader" aria-label="成员真实业务数据与工作簿记录">
+              <section id="member-real-panel" aria-label="成员真实业务数据" hidden>
+                <div class="center-head">
+                  <div>
+                    <h3 id="member-real-owner"></h3>
+                    <p class="fine" id="member-real-meta"></p>
+                  </div>
+                  <button type="button" class="pill secondary" id="member-data-export">导出该成员 CSV</button>
                 </div>
-                <p id="book-note" class="fine"></p>
-                <div id="book-records"></div>
-                <div id="book-pages" class="pager"></div>
+                <dl class="member-real-metrics" id="member-real-metrics"></dl>
+                <div class="member-real-tools">
+                  <div class="segments" id="member-real-filter" role="group" aria-label="按业务类型筛选">
+                    <button type="button" data-mdata-kind="all" aria-pressed="true">全部</button>
+                    <button type="button" data-mdata-kind="enrollment" aria-pressed="false">报名签到</button>
+                    <button type="button" data-mdata-kind="booking" aria-pressed="false">设备预约</button>
+                    <button type="button" data-mdata-kind="loan" aria-pressed="false">仪器借还</button>
+                    <button type="button" data-mdata-kind="application" aria-pressed="false">申请审批</button>
+                    <button type="button" data-mdata-kind="task" aria-pressed="false">任务提交</button>
+                    <button type="button" data-mdata-kind="notice" aria-pressed="false">中心通知</button>
+                  </div>
+                  <input type="search" id="member-data-query" aria-label="搜索成员业务明细" placeholder="搜索活动、设备编号、申请或任务" autocomplete="off">
+                </div>
+                <div id="member-real-list"></div>
+              </section>
+              <section id="member-history" aria-label="申请与任务提交" hidden></section>
+              <div class="book-snapshot-wrap">
+                <h3 class="snapshot-title">工作簿云端快照</h3>
+                <p class="center-empty" id="book-empty">选择左侧或上方的成员查看真实业务数据与工作簿记录。</p>
+                <div id="book-content" hidden>
+                  <div class="center-head"><div><h3 id="book-owner"></h3><p class="fine" id="book-time"></p></div>
+                    <button class="text-action" type="button" id="book-download">下载原始 JSON</button></div>
+                  <div id="book-metrics"></div>
+                  <div class="cloud-filters">
+                    <select id="book-category" aria-label="选择记录分区"></select>
+                    <input id="book-keyword" type="search" aria-label="搜索记录" placeholder="搜索代号、场次或物品" autocomplete="off">
+                  </div>
+                  <p id="book-note" class="fine"></p>
+                  <div id="book-records"></div>
+                  <div id="book-pages" class="pager"></div>
+                </div>
               </div>
             </section>
           </div>
         </section>
+
         <section id="activities" class="cloud-panel" aria-labelledby="activities-tab" hidden>
           <div class="center-head">
-            <div><h2>活动管理</h2><p class="fine">与管理工作台（活动报名与签到 / 单场活动页 / 排班 / 培训）共用同一云端活动数据源，可在工作台直接发布，此处同步查看与管理。可预约设备与可借仪器清单请在管理工作台「<a href="app.html#equipment">设备清单</a> / <a href="app.html#inventory">物资借用登记</a>」发布。</p></div>
+            <div><h2>活动管理</h2><p class="fine">统一在此发布、编辑、删除活动，发布后自动下发到成员端「活动大厅」（名称含“培训/带练”同步至「培训带练」）并实时联动报名与签到。</p></div>
             <div class="center-tools">
-              <a class="text-action" href="app.html#calendar">前往工作台发布</a>
               <button type="button" id="events-refresh" class="text-action">刷新</button>
               <button type="button" id="event-new" class="pill primary">发布活动</button>
             </div>
           </div>
+          <div class="task-filters">
+            <div class="segments" id="events-status-filter" role="group" aria-label="按活动日期筛选">
+              <button type="button" data-ev-filter="all" aria-pressed="true">全部活动</button>
+              <button type="button" data-ev-filter="upcoming" aria-pressed="false">即将开始</button>
+              <button type="button" data-ev-filter="past" aria-pressed="false">已过日期</button>
+            </div>
+            <input type="search" id="events-query" placeholder="搜索活动名称、地点或编号" aria-label="搜索活动" autocomplete="off">
+          </div>
           <p class="notice" id="events-notice" role="status" hidden></p>
           <div id="events-list" class="surface"></div>
           <section id="service-admin" class="surface">
-            <header class="center-head"><h3>报名签到与设备借还</h3><button id="service-refresh" class="text-action" type="button">刷新记录</button></header>
-            <p class="fine">成员在工作台提交的记录直接列在这里。按北京时间显示。原工具中手工录入的名单仍留在各自的工作簿。</p>
+            <header class="center-head"><h3>报名签到与设备借还实时记录</h3><button id="service-refresh" class="text-action" type="button">刷新记录</button></header>
+            <p class="fine">成员在工作台提交的报名、签到、设备预约与仪器借还记录直接列在这里（北京时间），可按类型查找、清退或强制释放。</p>
             <p id="service-status" class="notice" role="status" hidden></p>
             <p id="service-summary" class="fine" role="status"></p>
             <div class="service-tools">
@@ -161,15 +297,65 @@
             </div>
             <div id="service-records"></div>
             <div id="service-pages" class="pager"></div>
-            <h3>通知公告</h3>
+          </section>
+        </section>
+
+        <section id="catalog" class="cloud-panel" aria-labelledby="catalog-tab" hidden>
+          <div class="center-head">
+            <div>
+              <h2>设备与仪器目录</h2>
+              <p class="fine">统一发布与维护成员端可预约设备清单与可借仪器清单。启用项自动下发至成员端，停用或删除后成员端立即隐藏且保留已有历史记录。</p>
+            </div>
+            <div class="center-tools">
+              <button type="button" id="cat-refresh" class="text-action">刷新</button>
+              <button type="button" id="cat-new-booking" class="pill primary">发布可预约设备</button>
+              <button type="button" id="cat-new-loan" class="pill secondary">发布可借仪器</button>
+            </div>
+          </div>
+          <div class="task-filters">
+            <div class="segments" id="cat-filter" role="group" aria-label="筛选目录类型与状态">
+              <button type="button" data-cat-filter="all" aria-pressed="true">全部</button>
+              <button type="button" data-cat-filter="booking" aria-pressed="false">可预约设备</button>
+              <button type="button" data-cat-filter="loan" aria-pressed="false">可借仪器</button>
+              <button type="button" data-cat-filter="enabled" aria-pressed="false">已启用</button>
+              <button type="button" data-cat-filter="disabled" aria-pressed="false">已停用</button>
+            </div>
+            <input type="search" id="cat-query" placeholder="搜索编号、名称或使用规则" aria-label="搜索目录" autocomplete="off">
+          </div>
+          <div class="request-toolbar">
+            <label class="review-all"><input id="cat-select-all" type="checkbox">全选当前项</label>
+            <span class="fine" id="cat-selected-count" role="status"></span>
+            <button type="button" class="pill secondary" id="cat-batch-disable" disabled>批量停用</button>
+            <button type="button" class="pill primary" id="cat-batch-enable" disabled>批量启用</button>
+          </div>
+          <p class="notice" id="cat-notice" role="status" hidden></p>
+          <p class="fine" id="cat-summary" role="status"></p>
+          <div id="cat-list" class="surface"></div>
+        </section>
+
+        <section id="notices" class="cloud-panel" aria-labelledby="notices-tab" hidden>
+          <div class="center-head">
+            <div>
+              <h2>通知公告</h2>
+              <p class="fine">发布后实时推送到成员工作台顶栏横幅与「通知公告」面板，撤下后成员端自动隐藏。</p>
+            </div>
+            <button type="button" id="notices-refresh" class="pill secondary">刷新公告</button>
+          </div>
+          <p id="notices-status" class="notice" role="status" hidden></p>
+          <section class="surface notice-composer">
+            <h3>发布新公告</h3>
             <form id="post-notice">
               <label>公告正文<textarea id="post-body" maxlength="1000" rows="3" required placeholder="填写要向全体成员展示的通知"></textarea></label>
               <p class="char-count" id="post-body-count" aria-live="polite">0 / 1000</p>
-              <button type="submit" class="pill primary">发布公告</button>
+              <div class="actions"><button type="submit" class="pill primary">确认发布公告</button></div>
             </form>
+          </section>
+          <section class="surface notice-list-wrap">
+            <h3>当前在线公告</h3>
             <div id="posted-list"></div>
           </section>
         </section>
+
         <dialog id="event-box" class="center-dialog" aria-labelledby="event-heading">
           <div class="center-head"><h2 id="event-heading">发布活动</h2>
             <button type="button" class="dismiss" id="event-cancel" aria-label="取消编辑">×</button></div>
@@ -191,6 +377,36 @@
             <div class="actions"><button type="submit" id="event-save" class="pill primary">确认发布</button></div>
           </form>
         </dialog>
+
+        <dialog id="admin-catalog-box" class="center-dialog" aria-labelledby="adm-cat-heading">
+          <div class="center-head"><h2 id="adm-cat-heading">发布可预约设备</h2>
+            <button type="button" class="dismiss" id="adm-cat-cancel" aria-label="关闭目录编辑">×</button></div>
+          <form id="adm-cat-form" autocomplete="off">
+            <div class="cloud-fields">
+              <label id="adm-cat-asset-label">设备编号<input id="adm-cat-asset" required maxlength="40" placeholder="例如：EQ-01"></label>
+              <label id="adm-cat-name-label">设备名称<input id="adm-cat-name" required maxlength="60" placeholder="例如：3D 打印机 A1"></label>
+            </div>
+            <div id="adm-cat-booking-fields">
+              <div class="cloud-fields">
+                <label>可预约开始（北京）<input id="adm-cat-start" type="time" value="00:00" required></label>
+                <label>可预约结束（北京）<input id="adm-cat-end" type="time" value="23:59" required></label>
+              </div>
+              <label>单次最长预约（小时，1–8）<input id="adm-cat-max-hours" type="number" min="1" max="8" value="8" required></label>
+            </div>
+            <div id="adm-cat-loan-fields" hidden>
+              <div class="cloud-fields">
+                <label>可借数量（1–999）<input id="adm-cat-quantity" type="number" min="1" max="999" value="1" required></label>
+                <label>单次最长借用（天，1–7）<input id="adm-cat-max-days" type="number" min="1" max="7" value="7" required></label>
+              </div>
+            </div>
+            <label>使用规则说明（选填）<textarea id="adm-cat-rules" rows="3" maxlength="500" placeholder="例如：仅限实验室使用，使用前确认耗材与安全培训"></textarea></label>
+            <label class="cloud-check"><input type="checkbox" id="adm-cat-enabled" checked>立即启用（自动下发到成员端）</label>
+            <p id="adm-cat-source" class="fine"></p>
+            <p class="notice bad" id="adm-cat-error" role="alert" hidden></p>
+            <div class="actions"><button type="submit" id="adm-cat-save" class="pill primary">确认发布</button></div>
+          </form>
+        </dialog>
+
         <section id="tasks" aria-labelledby="tasks-tab" hidden>
           <div class="center-head">
             <div><h2>任务中心</h2><p class="fine" id="task-count"></p></div>
@@ -215,6 +431,7 @@
           </div>
           <p class="fine panel-foot">名单按发布时的启用成员确定。截止时间按本机时区显示，到期后自动结束。</p>
         </section>
+
         <section id="stats" aria-labelledby="stats-tab" hidden>
           <div class="center-head">
             <div><h2>数据汇总</h2><p class="fine" id="stats-stamp" title="更新时间按本机时区显示"></p></div>
@@ -235,7 +452,7 @@
             <p class="fine panel-foot">含管理员和停用账号。活跃按成功打开工作台的账号去重，按北京时间计算今天及前 6 天。</p>
             <div class="summary-pair">
               <section class="surface">
-                <h3>工作簿概要合计</h3>
+                <h3>真实业务聚合合计</h3>
                 <dl class="overview">
                   <div><dt>报名人次</dt><dd id="metric-registrations"></dd></div>
                   <div><dt>到场人次</dt><dd id="metric-attendance"></dd></div>
@@ -290,6 +507,7 @@
             </section>
           </div>
         </section>
+
         <section id="awards" aria-labelledby="awards-tab" hidden>
           <div class="award-layout">
             <form id="award-form" autocomplete="off">
@@ -334,20 +552,32 @@
         </section>
       </div>
     </main>
-          <dialog id="review-box" class="center-dialog sheet" aria-labelledby="review-heading">
-            <div class="center-head"><h2 id="review-heading">申请详情</h2>
-              <button class="dismiss" id="review-close" aria-label="关闭审批窗口" type="button">×</button></div>
-            <div id="review-detail"></div>
-            <p class="notice bad" id="review-error" role="alert" hidden></p>
-            <form id="review-form" hidden autocomplete="off">
-              <label>审批意见<span class="field-hint">（选填，成员可见）</span><textarea id="review-opinion" maxlength="1000" rows="3"></textarea></label>
-              <p class="char-count" id="review-opinion-count" aria-live="polite">0 / 1000</p>
-              <div class="request-footer">
-                <button class="pill secondary" id="review-reject" type="submit" value="rejected">驳回</button>
-                <button class="pill primary" id="review-approve" type="submit" value="approved">通过</button>
-              </div>
-            </form>
-          </dialog>
+
+    <dialog id="review-box" class="center-dialog sheet" aria-labelledby="review-heading">
+      <div class="center-head"><h2 id="review-heading">申请详情</h2>
+        <button class="dismiss" id="review-close" aria-label="关闭审批窗口" type="button">×</button></div>
+      <div id="review-detail"></div>
+      <div id="review-sheet-actions" class="sheet-export-bar" hidden>
+        <button type="button" class="pill secondary" id="review-print-sheet">打印报批单</button>
+        <button type="button" class="pill secondary" id="review-export-sheet">导出报批单</button>
+      </div>
+      <p class="notice bad" id="review-error" role="alert" hidden></p>
+      <form id="review-form" hidden autocomplete="off">
+        <label><span id="review-opinion-label">审批意见</span><span class="field-hint">（选填，成员可见）</span><textarea id="review-opinion" maxlength="1000" rows="3"></textarea></label>
+        <p class="char-count" id="review-opinion-count" aria-live="polite">0 / 1000</p>
+        <div class="request-footer">
+          <button class="pill secondary" id="review-reject" type="submit" value="rejected">驳回</button>
+          <button class="pill primary" id="review-approve" type="submit" value="approved">通过</button>
+        </div>
+      </form>
+      <form id="escalate-form" hidden autocomplete="off">
+        <label>上报学校说明<span class="field-hint">（选填，学校审批人与成员可见，最多 500 字）</span><textarea id="escalate-note" maxlength="500" rows="2" placeholder="说明需要学校审批的理由或补充材料"></textarea></label>
+        <div class="request-footer">
+          <button class="pill primary" id="review-escalate" type="submit">上报学校审批</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="center-dialog" id="publish-box" aria-labelledby="publish-heading">
       <div class="center-head">
         <h2 id="publish-heading">发布任务</h2>
@@ -377,6 +607,7 @@
         </div>
       </form>
     </dialog>
+
     <dialog id="withdraw-box" aria-labelledby="withdraw-heading">
       <h2 id="withdraw-heading">撤回任务？</h2>
       <p id="withdraw-title"></p>
@@ -387,6 +618,7 @@
         <button type="button" class="pill destructive" id="withdraw-confirm">确认撤回</button>
       </div>
     </dialog>
+
     <dialog class="center-dialog" id="progress-box" aria-labelledby="progress-heading">
       <div class="center-head">
         <h2 id="progress-heading">完成情况</h2>
@@ -411,6 +643,7 @@
         <div class="pager" id="progress-pages"></div>
       </div>
     </dialog>
+
     <dialog id="detail" aria-labelledby="detail-heading">
       <h2 id="detail-heading">数据概要</h2>
       <p id="detail-email"></p>
@@ -424,6 +657,7 @@
       <p id="timestamp"></p>
       <div class="actions"><button type="button" class="pill primary" id="close-detail">关闭</button></div>
     </dialog>
+
     <dialog id="confirm" aria-labelledby="change-heading">
       <h2 id="change-heading">确认操作</h2>
       <p id="target"></p>
@@ -432,5 +666,6 @@
       <div class="actions"><button type="button" id="cancel" class="pill secondary" autofocus>取消</button><button id="apply" type="button" class="pill">确认</button></div>
     </dialog>
   </div>
+  <section id="approval-print-sheet" class="print-sheet" aria-hidden="true"></section>
 </body>
 </html>

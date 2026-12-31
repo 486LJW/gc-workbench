@@ -50,8 +50,8 @@ window.Participation=(()=>{
     setInterval(()=>{if (!document.hidden) refresh();},15000);
   }
   function admin(verify) {
-    const panel=$('activities'), list=$('service-records'), pages=$('service-pages'), form=$('post-notice');
-    const find=$('service-query'), msg=$('service-status'), posts=$('posted-list');
+    const panel=$('activities'), noticesPanel=$('notices'), list=$('service-records'), pages=$('service-pages'), form=$('post-notice');
+    const find=$('service-query'), msg=$('service-status'), noticesMsg=$('notices-status'), posts=$('posted-list');
     const summaryLine=$('service-summary'), bodyInput=$('post-body'), bodyCount=$('post-body-count');
     const filterButtons=Array.from(document.querySelectorAll('[data-service-kind]'));
     const pageSize=20;
@@ -65,7 +65,10 @@ window.Participation=(()=>{
     };
     bodyInput?.addEventListener('input',updateCount);
     const show=(value='',bad=false)=>{
-      msg.hidden=!value;msg.classList.toggle('bad',bad);msg.textContent=value;
+      for (const box of [msg,noticesMsg]) {
+        if (!box) continue;
+        box.hidden=!value;box.classList.toggle('bad',bad);box.textContent=value;
+      }
     };
     function error(e) {
       if (['disabled','forbidden','login'].includes(e.code)) return verify();
@@ -146,8 +149,9 @@ window.Participation=(()=>{
       for (const other of filterButtons) other.setAttribute('aria-pressed',String(other===b));
       refresh();
     };
-    async function refresh() {
-      if (locked||panel.hidden||$('protected').hidden) return;
+    async function refresh(force=false) {
+      const visiblePanel=!panel.hidden || (noticesPanel && !noticesPanel.hidden);
+      if (locked||(!visiblePanel&&!force)||$('protected').hidden) return;
       const version=++ticket;
       try {
         const [rows,users]=await Promise.all([
@@ -158,10 +162,11 @@ window.Participation=(()=>{
         data=rows;people=new Map(users.map(u=>[u.id,u]));
         draw();posts.replaceChildren();
         for (const n of rows.notices) {
-          const node=card(stamp(n.posted_at),n.body);
-          node.append(button('撤下公告',()=>{if (confirm('确定撤下这条公告？')) change(n.id);}));
+          const node=card(stamp(n.posted_at),n.body,'','已推送全体成员');
+          node.append(button('撤下公告',()=>{if (confirm('确定撤下这条公告？撤下后成员端将同步隐藏。')) change(n.id);},'text-action danger'));
           posts.append(node);
         }
+        if (!rows.notices.length) posts.append(el('p','当前没有在线公告。发布后将立即推送到成员工作台顶栏与通知公告页。','center-empty'));
         if (msg.classList.contains('bad')) show();
       } catch(e) {if (version===ticket) error(e);}
     }
@@ -173,15 +178,16 @@ window.Participation=(()=>{
         await api.setNotice(id,id?'':text.value);
         if (locked) return;
         if (!id) {text.value='';updateCount();}
-        show(id?'已撤下公告。':'公告已发布。');await refresh();
+        show(id?'已撤下公告，成员端已同步隐藏。':'公告已发布，已推送到全体成员端。');await refresh(true);
       } catch(e) {error(e);}
       finally {busy=false;}
     }
-    find.oninput=()=>{page=0;clearTimeout(queryTimer);queryTimer=setTimeout(refresh,120);};
+    find.oninput=()=>{page=0;clearTimeout(queryTimer);queryTimer=setTimeout(()=>refresh(),120);};
     form.onsubmit=e=>{e.preventDefault();change(null);};
-    $('service-refresh').onclick=refresh;
-    $('events-refresh').addEventListener('click',refresh);
-    watch(refresh);
+    $('service-refresh').onclick=()=>refresh(true);
+    if ($('notices-refresh')) $('notices-refresh').onclick=()=>refresh(true);
+    $('events-refresh').addEventListener('click',()=>refresh());
+    watch(()=>refresh());
     return {refresh,lock(){
       locked=true;++ticket;clearTimeout(queryTimer);data=people=null;kindFilter='all';page=0;
       for (const b of filterButtons) b.setAttribute('aria-pressed',String(b.dataset.serviceKind==='all'));

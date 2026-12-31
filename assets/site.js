@@ -16,7 +16,7 @@
     [['estimate','经费估算','按询价试算项目费用'],['missions','我的任务','查看要求并提交'],['questions','常见问题','查看操作帮助'],['feedback','反馈建议','向负责人提交建议']]
   ];
   const memberRoutes=new Set(personal.flat().map(([id])=>id));
-  const allowed=actor=>actor.role==='admin'||(actor.role==='member'&&!toAdmin&&(!tool||memberRoutes.has(tool)));
+  const allowed=actor=>actor.role==='admin'||(actor.role==='school'&&(page==='admin'||page==='login'||page==='register'||page==='home'))||(actor.role==='member'&&!toAdmin&&(!tool||memberRoutes.has(tool)));
   const toAdmin = page==='admin' || params.get('next')==='admin';
   const go = url => location.replace(url);
   let clearAwards, center, cloud, applications, services;
@@ -50,7 +50,8 @@
     if (Object.hasOwn(notes,key)) say(notes[key],['disabled','denied','expired','localout'].includes(key));
   };
   function paintIdentity(row) {
-    all('[data-admin]').forEach(el=>el.hidden=row?.role!=='admin');
+    all('[data-admin]').forEach(el=>el.hidden=row?.role!=='admin' && !(page==='home' && row?.role==='school'));
+    all('[data-admin-only]').forEach(el=>el.hidden=row?.role!=='admin');
     all('[data-guest]').forEach(el=>el.hidden=!!row);
     all('[data-exit]').forEach(el=>el.hidden=!row);
     all('[data-email]').forEach(el=>{el.textContent=row?.email||'';el.title=el.textContent;});
@@ -59,7 +60,7 @@
     for (const key of metrics) $(key).textContent=summary ? String(summary[key]) : '—';
   }
   document.body.classList.toggle('demo',demo);
-  all('[data-demo]').forEach(el=>el.hidden=!demo || el.id==='demo-admin');
+  all('[data-demo]').forEach(el=>el.hidden=!demo || el.id==='demo-admin' || el.id==='demo-school');
   all('[data-mode]').forEach(el=>{
     el.hidden=auth.mode==='live';
     el.textContent=demo?'本地演示 · 未接后端':auth.mode==='live'?'':'后端配置无效';
@@ -228,6 +229,8 @@
     const reg=page==='register';
     const next = actor => {
       if (!allowed(actor)) return go('index.html?note=denied');
+      if (actor.role==='school') return go('admin.html#approvals');
+      if (actor.role==='admin') return go(route ? workspace+'#'+route : 'admin.html');
       go(toAdmin ? 'admin.html' : workspace+(route?'#'+route:''));
     };
     $('switch').href=address(reg?'login.html':'register.html');
@@ -240,6 +243,7 @@
     if (auth.mode==='error') return say('请管理员检查 supabase-config.js 的项目地址和公开密钥。',true);
     if (location.protocol==='file:') {
       if ($('demo-admin')) $('demo-admin').hidden=true;
+      if ($('demo-school')) $('demo-school').hidden=true;
       return say('请从已发布的站点或本机 localhost 打开此页。直接打开文件无法登录和读取工作台。',true);
     }
     const submit=$('submit'), password=$('password'), reveal=$('reveal'), repeat=$('repeat'), pwdHint=$('pwd-hint');
@@ -275,9 +279,13 @@
     }
     if (demo && !reg) auth.me().then(row=>{
       $('demo-admin').hidden=!!row;
+      if ($('demo-school')) $('demo-school').hidden=!!row;
     }).catch(()=>{});
     if (demo && !reg) $('demo-admin').onclick=()=>{
       try { auth.demoAdmin(); go('admin.html'); } catch(e) {say(auth.message(e),true);}
+    };
+    if (demo && !reg && $('demo-school')) $('demo-school').onclick=()=>{
+      try { auth.demoSchool(); go('admin.html#approvals'); } catch(e) {say(auth.message(e),true);}
     };
     $('auth-form').onsubmit=async e=>{
       e.preventDefault();
@@ -323,7 +331,7 @@
           return go(address('login.html','required'));
         }
         if (!actor.enabled || !allowed(actor)
-            || (initialRole==='admin' && actor.role!=='admin')) {
+            || (initialRole && actor.role!==initialRole)) {
           lock();
           return go('index.html?note=denied');
         }
@@ -334,33 +342,55 @@
           initialId=actor.id;
           initialRole=actor.role;
           if (page==='admin') {
-            services=Participation.admin(verify);
-            center=setupTaskCenter(verify);
-            applications=window.ApplyCenter.admin(verify);
-            cloud=setupCloudAdmin(verify,applications);
-            const panels=['accounts','approvals','members','activities','tasks','stats','awards'];
-            const selectPanel=id=>{
-              for (const key of panels) {
-                $(key).hidden=key!==id;
-                $(key+'-tab').setAttribute('aria-pressed',String(key===id));
+            const allPanels=['overview','members','activities','catalog','approvals','tasks','notices','stats','awards','accounts'];
+            if (actor.role==='school') {
+              if ($('admin-heading')) $('admin-heading').textContent='学校审批中心';
+              if ($('admin-role-label')) $('admin-role-label').textContent='学校审批人';
+              for (const key of allPanels) {
+                $(key).hidden=key!=='approvals';
+                $(key+'-tab').setAttribute('aria-pressed',String(key==='approvals'));
               }
-              if (id!=='accounts') say();
-              if (!$('protected').hidden) {
-                history.replaceState(null,'',location.pathname+'#'+id);
-                cloud.select(id);
-                services.refresh();
-                applications.refresh();
-                document.title=$(id+'-tab').firstChild?.textContent+' · 管理后台 · 工创工作台';
-                if (id==='tasks'||id==='stats') center.refresh();
-                else if (id==='accounts') $('refresh').onclick?.();
+              applications=window.ApplyCenter.admin(verify,actor);
+              $('approvals-tab').onclick=()=>applications.refresh();
+              history.replaceState(null,'',location.pathname+'#approvals');
+              document.title='申请审批 · 学校审批中心 · 工创工作台';
+              await applications.refresh();
+            } else {
+              services=Participation.admin(verify);
+              center=setupTaskCenter(verify);
+              applications=window.ApplyCenter.admin(verify,actor);
+              const selectPanel=id=>{
+                if (!allPanels.includes(id)) id='overview';
+                for (const key of allPanels) {
+                  $(key).hidden=key!==id;
+                  $(key+'-tab').setAttribute('aria-pressed',String(key===id));
+                }
+                if (id!=='accounts') say();
+                if (!$('protected').hidden) {
+                  history.replaceState(null,'',location.pathname+'#'+id);
+                  cloud?.select(id);
+                  services.refresh();
+                  applications.refresh();
+                  document.title=$(id+'-tab').firstChild?.textContent+' · 管理中心 · 工创工作台';
+                  if (id==='tasks'||id==='stats') center.refresh();
+                  else if (id==='accounts') $('refresh').onclick?.();
+                }
+              };
+              cloud=setupCloudAdmin(verify,applications,selectPanel);
+              clearAwards=setupAwards(initialId,verify,selectPanel);
+              for (const key of ['overview','members','activities','catalog','approvals','notices']) {
+                $(key+'-tab').onclick=()=>selectPanel(key);
               }
-            };
-            clearAwards=setupAwards(initialId,verify,selectPanel);
-            for (const key of ['members','activities','approvals']) $(key+'-tab').onclick=()=>selectPanel(key);
-            const tab=location.hash.slice(1);
-            if (panels.slice(1).includes(tab)) $(tab+'-tab').click();
-            await manager(verify);
-            applications.refresh();
+              const tab=location.hash.slice(1);
+              if (allPanels.includes(tab)) {
+                if (tab==='awards') $('awards-tab').click();
+                else selectPanel(tab);
+              } else {
+                selectPanel('overview');
+              }
+              await manager(verify);
+              applications.refresh();
+            }
           } else {
             if (actor.role==='member') {
               center=setupMemberTasks(verify);
@@ -373,7 +403,7 @@
           cloud?.refresh();
           applications?.refresh();
           services?.refresh();
-          if (page==='admin' && !$('accounts').hidden) await $('refresh').onclick();
+          if (page==='admin' && initialRole==='admin' && !$('accounts').hidden) await $('refresh').onclick();
           else if (center) await center.refresh();
         }
       } catch(e) {
@@ -534,29 +564,32 @@
     }
     function ask(row,kind) {
       editing={row,kind};
-      const label={remove:'删除',enable:'启用',disable:'停用'}[kind];
+      const label={remove:'删除',enable:'启用',disable:'停用',school:'设为学校审批',member:'取消学校审批'}[kind];
       $('target').textContent=row.email;
-      $('change-heading').textContent=label+'账号？';
+      $('change-heading').textContent=label+'？';
       $('consequence').textContent={
         remove:'账号、角色、打开记录、概要、云端工作簿、报名、预约、借还、申请及任务分配和提交将永久删除，统计也会更新。此操作无法撤销。本机另存的工作簿不受影响。',
-        enable:'此账号可以重新登录工作台。',
-        disable:'此账号将不能登录、同步工作簿、提交任务或概要。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。'
+        enable:'此账号可以重新登录系统。',
+        disable:'此账号将不能登录、同步工作簿、提交任务或审批。已打开的页面会在下次权限检查时锁定，未另存的更改可能丢失。',
+        school:'此账号将变更为「学校审批人」，登录后仅可查看已上报学校的申请并进行学校审批，不能修改其他管理数据。已打开会话需重新登录。',
+        member:'此账号将恢复为普通成员角色，不再拥有学校审批权限。已打开会话需重新登录。'
       }[kind];
       say('',false,'change-error');
       $('apply').textContent='确认'+label;
-      $('apply').className='pill '+(kind==='enable'?'primary':'destructive');
+      $('apply').className='pill '+(['enable','school'].includes(kind)?'primary':'destructive');
       $('confirm').showModal();
     }
     function draw() {
-      const q=$('query').value.toLowerCase().trim(),state=$('state').value;
+      const q=$('query').value.toLowerCase().trim(),state=$('state').value,roleVal=$('role-filter')?.value||'all';
       const filtered=rows.filter(row=>row.email.toLowerCase().includes(q) &&
-        (state==='all' || row.enabled===(state==='active')));
+        (state==='all' || row.enabled===(state==='active')) &&
+        (roleVal==='all' || row.role===roleVal));
       $('total').textContent=filtered.length===rows.length ? String(rows.length) : filtered.length+' / '+rows.length;
       $('empty').hidden=!!filtered.length;
       $('empty').textContent=rows.length?'没有符合条件的账号。':'暂无注册账号。';
       tbody.replaceChildren();
       for (const row of filtered) {
-        const admin=row.role==='admin';
+        const admin=row.role==='admin', school=row.role==='school';
         const tr=document.createElement('tr');
         const cell=(title,value='',cls='')=>{
           const td=text('td',value,cls);
@@ -565,13 +598,15 @@
           return td;
         };
         cell('账号','','who').append(text('b',row.email),text('small',format(row.created_at,false)+' 注册'));
-        cell('角色',admin?'管理员':'普通用户');
+        cell('角色',admin?'管理员':school?'学校审批人':'普通用户');
         cell('状态').append(text('span',row.enabled?'已启用':'已停用',row.enabled?'enabled':'paused'));
         cell('打开次数',String(row.opens));
         cell('最近打开',format(row.last_opened));
         const control=cell('操作','','operations');
         control.append(action('概要',()=>show(row)));
-        if (!admin) control.append(action(row.enabled?'停用':'启用',()=>ask(row,row.enabled?'disable':'enable')),
+        if (!admin) control.append(
+          action(school?'取消学校审批':'设为学校审批',()=>ask(row,school?'member':'school')),
+          action(row.enabled?'停用':'启用',()=>ask(row,row.enabled?'disable':'enable')),
           action('删除',()=>ask(row,'remove'),'danger'));
         tbody.append(tr);
       }
@@ -583,6 +618,7 @@
       if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('detail').close();
     });
     $('query').oninput=$('state').onchange=draw;
+    if ($('role-filter')) $('role-filter').onchange=draw;
     refresh.onclick=async()=>{
       if (refresh.disabled) return;
       refresh.disabled=true;
@@ -607,10 +643,11 @@
       $('apply').disabled=$('cancel').disabled=true;
       try {
         if (kind==='remove') await auth.remove(row.id);
+        else if (kind==='school'||kind==='member') await auth.setRole(row.id,kind);
         else await auth.setEnabled(row.id,kind==='enable');
         $('confirm').close();
         await refresh.onclick();
-        if ($('notice').hidden) say('已'+({remove:'删除',disable:'停用',enable:'启用'})[kind]+' '+row.email+'。');
+        if ($('notice').hidden) say('已'+({remove:'删除',disable:'停用',enable:'启用',school:'设为学校审批人',member:'恢复为普通成员'})[kind]+' '+row.email+'。');
       } catch(e) {
         if (['forbidden','disabled','login'].includes(e.code)) return verify();
         say(auth.message(e),true,'change-error');

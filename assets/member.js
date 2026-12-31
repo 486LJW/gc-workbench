@@ -523,8 +523,15 @@ window.MemberDesk=(()=>{
         else if (!data.notices.length) tip('暂无中心公告，以下为近期活动与审批动态。');
         for (const n of data.notices) content.append(card('中心公告',stamp(n.posted_at),n.body,'中心公告'));
         for (const a of upcomingEvents) content.append(card(a.name,CloudView.brief(a),a.description,training(a)?'培训':'活动'));
-        for (const r of reviewed) content.append(card(
-          r.fields.name||r.fields.place,stamp(r.reviewed_at),r.opinion,r.status==='approved'?'已通过':'已驳回'));
+        for (const r of reviewed) {
+          const schoolBadge=r.school_status==='approved'?'学校已通过':r.school_status==='rejected'?'学校已驳回':r.school_status==='pending'?'待学校审批':(r.status==='approved'?'已通过':'已驳回');
+          const detailLines=[
+            r.opinion?'社团意见：'+r.opinion:'',
+            r.school_status==='pending'?'已上报学校审批'+(r.school_submit_note?'：'+r.school_submit_note:''):'',
+            r.school_reviewed_at?'学校审批（'+r.school_reviewer_email+'）：'+(r.school_opinion||'未填写意见'):''
+          ].filter(Boolean).join('\n');
+          content.append(card(r.fields.name||r.fields.place,stamp(r.school_reviewed_at||r.school_submitted_at||r.reviewed_at),detailLines,schoolBadge));
+        }
         content.append(action('查看日程','scheduleme'),action('查看申请','requests'));
       } else if (active==='growth') {
         const done=data.events.filter(r=>r.checked_at),learned=done.filter(r=>training(r.activity));

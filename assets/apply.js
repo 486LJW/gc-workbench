@@ -4,6 +4,10 @@ window.ApplyCenter=(()=>{
   const api=window.Account, $=id=>document.getElementById(id);
   const {el}=CloudView;
   const states={draft:'草稿',pending:'待审批',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回'};
+  const schoolStates={none:'未上报学校',pending:'待学校审批',approved:'学校已通过',rejected:'学校已驳回'};
+  const stageLabels={club:'社团审批',escalate_school:'上报学校',school:'学校审批'};
+  const actionLabels={approved:'通过',rejected:'驳回',escalated:'上报学校审批'};
+  const escHtml=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const types={
     equipment:['设备借用','设备借用记录','name qty day starts until','ledger'],
     material:['物资领用','物资领用','name qty day','ledger'],
@@ -47,19 +51,29 @@ window.ApplyCenter=(()=>{
     verify();return true;
   }
   function chip(r) {return el('span',states[r.status],'status-chip '+r.status);}
+  function schoolChip(r) {
+    if (!r.school_status) return null;
+    const cls=r.school_status==='approved'?'approved':r.school_status==='rejected'?'rejected':'school-pending';
+    return el('span',schoolStates[r.school_status],'status-chip '+cls);
+  }
   function summary(r,admin=false) {
     const core=el('span','','request-main');
     core.append(el('small',types[r.kind][0]+' · '+stamp(r.submitted_at||r.updated_at)+(r.status==='draft'?' 保存':'')),
       el('strong',title(r)));
     if (admin) core.append(el('span',r.email,'request-owner'));
     if (r.fields.purpose && r.fields.purpose!==title(r)) core.append(el('span',r.fields.purpose,'purpose'));
-    if (r.opinion) core.append(el('span','审批意见 · '+r.opinion,'opinion'));
+    if (r.opinion) core.append(el('span','社团意见 · '+r.opinion,'opinion'));
+    if (r.school_status==='pending') core.append(el('span','学校进度 · 待学校审批'+(r.school_submit_note?'（'+r.school_submit_note+'）':''),'opinion'));
+    if (r.school_reviewed_at) core.append(el('span','学校意见 · '+(r.school_opinion||'未填写'),'opinion'));
     return core;
   }
   function detail(r) {
     const section=el('section','','request-detail');
     const head=el('div','','request-title');
-    head.append(chip(r),el('strong',types[r.kind][0]),el('small','№ '+code(r)));
+    head.append(chip(r));
+    const sc=schoolChip(r);
+    if (sc) head.append(sc);
+    head.append(el('strong',types[r.kind][0]),el('small','№ '+code(r)));
     const list=el('dl');
     const add=(k,v)=>{if(v) list.append(el('dt',k),el('dd',v));};
     if (r.email) add('成员账号',r.email);
@@ -69,10 +83,89 @@ window.ApplyCenter=(()=>{
     if (r.submitted_at) add('提交时间',stamp(r.submitted_at));
     if (r.withdrawn_at) add('撤回时间',stamp(r.withdrawn_at));
     if (r.reviewed_at) {
-      add('审批人',r.reviewer_email);add('审批时间',stamp(r.reviewed_at));add('审批意见',r.opinion||'未填写');
+      add('社团审批人',r.reviewer_email);add('社团审批时间',stamp(r.reviewed_at));add('社团审批意见',r.opinion||'未填写');
     }
-    section.append(head,list,el('p','以上时间均为北京时间。','fine'));
+    if (r.school_status) {
+      add('学校审批进度',schoolStates[r.school_status]||r.school_status);
+      if (r.school_submitted_at) add('上报学校时间',stamp(r.school_submitted_at));
+      if (r.school_submit_note) add('上报说明',r.school_submit_note);
+      if (r.school_reviewed_at) {
+        add('学校审批人',r.school_reviewer_email||'—');
+        add('学校审批时间',stamp(r.school_reviewed_at));
+        add('学校审批意见',r.school_opinion||'未填写');
+      }
+    }
+    section.append(head,list);
+    if (Array.isArray(r.approval_logs) && r.approval_logs.length) {
+      const trace=el('div','','approval-trace');
+      trace.append(el('h4','多级审批留痕'));
+      for (const l of r.approval_logs) {
+        const row=el('p',stamp(l.created_at)+' · '+(stageLabels[l.stage]||l.stage)+'（'+(actionLabels[l.action]||l.action)+'） · '+l.actor_email+(l.opinion?'：'+l.opinion:''),'fine');
+        trace.append(row);
+      }
+      section.append(trace);
+    }
+    section.append(el('p','以上时间均为北京时间。','fine'));
     return section;
+  }
+  function buildSheetHTML(r,applicantEmail='') {
+    const email=r.email||applicantEmail||'—';
+    const fieldRows=keys(r.kind).filter(k=>r.fields?.[k]).map(k=>
+      '<tr><th>'+escHtml(caption(r.kind,k))+'</th><td>'+escHtml(k==='until'?r.fields[k].replace('T',' '):r.fields[k])+'</td></tr>'
+    ).join('');
+    const logs=(Array.isArray(r.approval_logs)&&r.approval_logs.length)
+      ?r.approval_logs.map(l=>'<li>'+escHtml(stamp(l.created_at)+' · '+(stageLabels[l.stage]||l.stage)+'（'+(actionLabels[l.action]||l.action)+'） · '+l.actor_email+(l.opinion?'：'+l.opinion:''))+'</li>').join('')
+      :'<li>暂无额外审批日志</li>';
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>工创中心报批单 - '+escHtml(code(r))+'</title>'
+      +'<style>body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#111827;margin:28px auto;max-width:780px;line-height:1.6}'
+      +'h1{text-align:center;font-size:22px;margin:0 0 6px}p.meta{text-align:center;color:#4b5563;font-size:13px;margin:0 0 18px}'
+      +'table{width:100%;border-collapse:collapse;margin-bottom:18px}th,td{border:1px solid #9ca3af;padding:9px 12px;text-align:left;vertical-align:top;font-size:14px}'
+      +'th{width:150px;background:#f3f4f6;font-weight:600}h2{font-size:16px;margin:18px 0 8px}ul{margin:0;padding-left:20px;font-size:13px}'
+      +'.signs{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:26px}.signs div{border-top:1px solid #9ca3af;padding-top:8px;font-size:13px;color:#374151}'
+      +'@media print{body{margin:0}}</style></head><body>'
+      +'<h1>工创中心事项报批单</h1>'
+      +'<p class="meta">单号 № '+escHtml(code(r))+'　|　申请类型：'+escHtml(types[r.kind][0])+'　|　时间基准：北京时间</p>'
+      +'<table><tbody>'
+      +'<tr><th>申请人账号</th><td>'+escHtml(email)+'</td></tr>'
+      +'<tr><th>申请编号</th><td>'+escHtml(r.id)+'</td></tr>'
+      +'<tr><th>提交时间</th><td>'+escHtml(r.submitted_at?stamp(r.submitted_at):'未提交')+'</td></tr>'
+      +fieldRows
+      +'<tr><th>社团审批结果</th><td>'+escHtml(states[r.status]||r.status)+'</td></tr>'
+      +'<tr><th>社团审批人 / 时间</th><td>'+escHtml(r.reviewed_at?(r.reviewer_email+' · '+stamp(r.reviewed_at)):'待审批')+'</td></tr>'
+      +'<tr><th>社团审批意见</th><td>'+escHtml(r.opinion||'无')+'</td></tr>'
+      +'<tr><th>上报学校状态</th><td>'+escHtml(r.school_status?(schoolStates[r.school_status]||r.school_status):'未上报学校')+'</td></tr>'
+      +'<tr><th>上报时间 / 说明</th><td>'+escHtml(r.school_submitted_at?(stamp(r.school_submitted_at)+(r.school_submit_note?' · '+r.school_submit_note:'')):'—')+'</td></tr>'
+      +'<tr><th>学校审批人 / 时间</th><td>'+escHtml(r.school_reviewed_at?((r.school_reviewer_email||'—')+' · '+stamp(r.school_reviewed_at)):'待学校审批')+'</td></tr>'
+      +'<tr><th>学校审批意见</th><td>'+escHtml(r.school_opinion||'无')+'</td></tr>'
+      +'</tbody></table>'
+      +'<h2>审批留痕记录</h2><ul>'+logs+'</ul>'
+      +'<div class="signs"><div>社团负责人签章：　　　　　　日期：</div><div>学校审批部门签章：　　　　　日期：</div></div>'
+      +'</body></html>';
+  }
+  function exportSheet(r,applicantEmail='') {
+    const htmlDoc=buildSheetHTML(r,applicantEmail);
+    const a=el('a');
+    a.download='工创报批单-'+code(r)+'.html';
+    a.href=URL.createObjectURL(new Blob([htmlDoc],{type:'text/html;charset=utf-8'}));
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }
+  function printSheet(r,applicantEmail='') {
+    const sheet=$('approval-print-sheet');
+    if (!sheet) return exportSheet(r,applicantEmail);
+    sheet.replaceChildren();
+    sheet.append(el('h1','工创中心事项报批单'),
+      el('p','单号 № '+code(r)+' · '+types[r.kind][0]+' · 北京时间','fine'),
+      detail({...r,email:r.email||applicantEmail}));
+    const signs=el('div','','print-signs');
+    signs.append(el('span','社团负责人签章：______________'),el('span','学校审批部门签章：______________'));
+    sheet.append(signs);
+    document.body.classList.add('printing-sheet');
+    try { window.print(); }
+    finally {
+      document.body.classList.remove('printing-sheet');
+      sheet.replaceChildren();
+    }
   }
   function paginate(rows,id,page,draw) {
     const count=Math.ceil(rows.length/10), controls=$(id+'-pages');
@@ -207,7 +300,11 @@ window.ApplyCenter=(()=>{
       list.replaceChildren();
       for (const r of paginate(matches,'apply',page,overview)) {
         const b=button('',()=>{shown=r.id;message();view('detail');showDetail(r);},'request-link');
-        b.dataset.id=r.id;b.append(summary(r),chip(r));list.append(b);
+        const badges=el('span','','review-action');
+        badges.append(chip(r));
+        const sc=schoolChip(r);
+        if (sc) badges.append(sc);
+        b.dataset.id=r.id;b.append(summary(r),badges);list.append(b);
         if (issues.has(r.id)) list.append(el('p',issues.get(r.id),'merge-warning'));
       }
       if (!matches.length) list.append(el('p',error?'暂时无法获取申请，将自动重试。':rows.length?'当前状态没有申请。':'还没有申请。选择「发起申请」登记所需的设备、物资或活动。','center-empty'));
@@ -224,6 +321,9 @@ window.ApplyCenter=(()=>{
         cancel.id='apply-withdraw';cancel.disabled=busy;actions.append(cancel);
       }
       panel.replaceChildren(detail(r));
+      if (r.status!=='draft') {
+        actions.append(button('导出报批单',()=>exportSheet(r,actor.email),'pill secondary'));
+      }
       if (r.status==='approved') {
         panel.append(el('p',issues.get(r.id)||('已写入工作簿 · '+types[r.kind][1]),issues.has(r.id)?'merge-warning':'receipt-time'));
         if (saved.has(r.id)&&types[r.kind][3]) actions.append(button('查看工作簿',()=>{
@@ -388,43 +488,85 @@ window.ApplyCenter=(()=>{
       return '"'+(/^[\s\uFEFF]*[=+\-@]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"';
     };
     const line=values=>values.map(quote).join(',');
-    const header=['申请编号','成员账号','申请类型','申请状态',...Object.values(labels),
-      '提交时间（北京）','撤回时间（北京）','审批时间（北京）','审批人','审批意见'];
+    const header=['申请编号','成员账号','申请类型','社团状态',...Object.values(labels),
+      '提交时间（北京）','撤回时间（北京）','社团审批时间（北京）','社团审批人','社团审批意见',
+      '学校审批状态','上报学校时间（北京）','上报说明','学校审批人','学校审批时间（北京）','学校审批意见'];
     const csv=[line(header),...rows.map(r=>line([r.id,r.email,types[r.kind][0],states[r.status],
       ...Object.keys(labels).map(k=>r.fields[k]),stamp(r.submitted_at),r.withdrawn_at&&stamp(r.withdrawn_at),
-      r.reviewed_at&&stamp(r.reviewed_at),r.reviewer_email,r.opinion]))].join('\r\n');
+      r.reviewed_at&&stamp(r.reviewed_at),r.reviewer_email,r.opinion,
+      r.school_status?(schoolStates[r.school_status]||r.school_status):'未上报学校',
+      r.school_submitted_at&&stamp(r.school_submitted_at),r.school_submit_note||'',
+      r.school_reviewer_email||'',r.school_reviewed_at&&stamp(r.school_reviewed_at),r.school_opinion||'']))].join('\r\n');
     const a=el('a');a.download='工创申请汇总-'+stamp(new Date().toISOString()).slice(0,10)+'.csv';
     a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }
 
-  function admin(verify) {
+  function admin(verify,actor={role:'admin'}) {
+    const isSchool=actor?.role==='school';
     const box=$('review-box'),list=$('review-list'),panel=$('review-detail'),check=$('review-all');
-    const select=$('review-user'),status=$('review-status'),kind=$('review-kind'),query=$('review-query');
+    const select=$('review-user'),status=$('review-status'),schoolStatus=$('review-school-status'),kind=$('review-kind'),query=$('review-query');
     const from=$('review-from'),to=$('review-to'),form=$('review-form'),opinion=$('review-opinion');
+    const escalateForm=$('escalate-form'),escalateNote=$('escalate-note'),escalateBtn=$('review-escalate');
+    const batchEscalate=$('batch-escalate'),sheetActions=$('review-sheet-actions');
     const approve=$('review-approve'),reject=$('review-reject'),download=$('review-export');
-    const filters=[status,kind,select,query,from,to], chosen=new Set(),history=$('member-history');
+    const filters=[status,schoolStatus,kind,select,query,from,to].filter(Boolean), chosen=new Set(),history=$('member-history');
     const pageSize=10;
-    let rows=[],totalMatched=0,totals={total:0,pending:0,approved:0,rejected:0,withdrawn:0};
-    let page=0,shown=[],reviewing=[],picked=null,signature=null,historyKey='';
+    let rows=[],totalMatched=0,totals={total:0,pending:0,approved:0,rejected:0,withdrawn:0,school_pending:0,school_approved:0,school_rejected:0};
+    let page=0,shown=[],reviewing=[],detailRow=null,picked=null,signature=null,historyKey='',batchMode='review';
     let version=0,opening=0,historyVersion=0,busy=false,stopped=false;
     const message=(text='',bad=false)=>info('review-message',text,bad);
     options(status,Object.fromEntries(Object.entries(states).slice(1)),'全部状态');
+    if (schoolStatus) options(schoolStatus,isSchool
+      ?{pending:'待学校审批',approved:'学校已通过',rejected:'学校已驳回'}
+      :schoolStates,'全部学校进度');
     options(kind,Object.fromEntries(Object.entries(types).map(([k,t])=>[k,t[0]])),'全部类型');
+    if (isSchool) {
+      if ($('approvals-heading')) $('approvals-heading').textContent='学校审批';
+      if ($('review-all-label')) $('review-all-label').textContent='本页待学校审批';
+      if ($('review-opinion-label')) $('review-opinion-label').textContent='学校审批意见';
+      $('batch-approve').textContent='批量学校通过';
+      $('batch-reject').textContent='批量学校驳回';
+      if (batchEscalate) batchEscalate.hidden=true;
+      status.closest('label').hidden=true;
+    } else if (batchEscalate) {
+      batchEscalate.hidden=false;
+    }
     const filterParams=()=>({
-      status:status.value||undefined,
+      status:isSchool?undefined:(status.value||undefined),
+      school_status:schoolStatus?.value||undefined,
       kind:kind.value||undefined,
       user:select.value||undefined,
       from:from.value||undefined,
       to:to.value||undefined,
       query:query.value.trim()||undefined
     });
+    const isSelectable=r=>isSchool
+      ?(r.status==='approved'&&r.school_status==='pending')
+      :(r.status==='pending'||(r.status==='approved'&&!r.school_status));
+    const bulkTargets=()=>{
+      if (isSchool) return shown.filter(r=>r.status==='approved'&&r.school_status==='pending');
+      if (status.value==='approved' || schoolStatus?.value==='none') return shown.filter(r=>r.status==='approved'&&!r.school_status);
+      return shown.filter(r=>r.status==='pending');
+    };
     function selection() {
-      const pending=shown.filter(r=>r.status==='pending'),count=pending.filter(r=>chosen.has(r.id)).length;
-      check.disabled=!pending.length;check.checked=!!count&&count===pending.length;
-      check.indeterminate=!!count&&count<pending.length;
+      const targets=bulkTargets(), count=targets.filter(r=>chosen.has(r.id)).length;
+      if ($('review-all-label')&&!isSchool) {
+        $('review-all-label').textContent=(status.value==='approved'||schoolStatus?.value==='none')?'本页可上报学校':'本页待审批';
+      }
+      check.disabled=!targets.length;check.checked=!!count&&count===targets.length;
+      check.indeterminate=!!count&&count<targets.length;
       $('review-selected').textContent='已选 '+chosen.size+' 项';
-      $('batch-reject').disabled=$('batch-approve').disabled=!chosen.size;
+      const pickedRows=rows.filter(r=>chosen.has(r.id));
+      if (isSchool) {
+        const canReview=pickedRows.length>0&&pickedRows.every(r=>r.status==='approved'&&r.school_status==='pending');
+        $('batch-reject').disabled=$('batch-approve').disabled=!canReview;
+      } else {
+        const canReview=pickedRows.length>0&&pickedRows.every(r=>r.status==='pending');
+        const canEscalate=pickedRows.length>0&&pickedRows.every(r=>r.status==='approved'&&!r.school_status);
+        $('batch-reject').disabled=$('batch-approve').disabled=!canReview;
+        if (batchEscalate) batchEscalate.disabled=!canEscalate;
+      }
     }
     function draw() {
       const invalid=from.value&&to.value&&from.value>to.value;
@@ -439,11 +581,13 @@ window.ApplyCenter=(()=>{
         controls.append(prev,el('span',(page+1)+' / '+count),next);
       }
       list.replaceChildren();
-      $('review-summary').textContent='待审批 '+totals.pending+' 项 · 当前 '+totalMatched+' / '+totals.total+' 项 · 北京时间';
+      $('review-summary').textContent=isSchool
+        ?'待学校审批 '+(totals.school_pending||0)+' 项 · 已上报共 '+totals.total+' 项 · 当前 '+totalMatched+' 项 · 北京时间'
+        :'待社团审批 '+totals.pending+' 项 · 待学校审批 '+(totals.school_pending||0)+' 项 · 当前 '+totalMatched+' / '+totals.total+' 项 · 北京时间';
       download.disabled=!totalMatched;
       for (const r of shown) {
         const row=el('article','','review-row');
-        if (r.status==='pending') {
+        if (isSelectable(r)) {
           const pick=el('input');pick.type='checkbox';pick.value=r.id;pick.checked=chosen.has(r.id);
           pick.setAttribute('aria-label','选择 '+r.email+' 的'+title(r));
           pick.onchange=()=>{if (pick.checked) chosen.add(r.id);else chosen.delete(r.id);selection();};
@@ -452,18 +596,24 @@ window.ApplyCenter=(()=>{
         const link=button('',()=>open(r.id),'request-link');
         link.dataset.id=r.id;
         const right=el('span','','review-action');
-        right.append(chip(r),el('span',r.status==='pending'?'审批 ›':'详情 ›'));
+        right.append(chip(r));
+        const sc=schoolChip(r);
+        if (sc) right.append(sc);
+        const actionHint=isSchool
+          ?(r.school_status==='pending'?'学校审批 ›':'详情 ›')
+          :(r.status==='pending'?'审批 ›':(r.status==='approved'&&!r.school_status?'上报/详情 ›':'详情 ›'));
+        right.append(el('span',actionHint));
         link.append(summary(r,true),right);
         row.append(link);list.append(row);
       }
-      if (!shown.length) list.append(el('p',invalid?'起始日期不能晚于结束日期。':totals.total?'没有符合条件的申请，请调整筛选条件。':'暂无申请。成员提交后会自动显示在这里。','center-empty'));
+      if (!shown.length) list.append(el('p',invalid?'起始日期不能晚于结束日期。':totals.total?'没有符合条件的申请，请调整筛选条件。':(isSchool?'暂无已上报学校审批的申请。':'暂无申请。成员提交后会自动显示在这里。'),'center-empty'));
       selection();
     }
     function reset() {chosen.clear();page=0;signature=null;message();refresh();}
     for (const input of filters) input.oninput=reset;
     $('review-reset').onclick=()=>{for (const input of filters) input.value='';reset();};
     check.onchange=()=>{
-      for (const r of shown) if (r.status==='pending') {
+      for (const r of bulkTargets()) {
         if (check.checked) chosen.add(r.id);else chosen.delete(r.id);
       }
       draw();
@@ -477,32 +627,50 @@ window.ApplyCenter=(()=>{
       opinionCount.classList.toggle('full',len>=1000);
     };
     opinion.addEventListener('input',syncOpinionCount);
-    function prepare(title) {
-      $('review-heading').textContent=title;
-      reviewing=[];panel.replaceChildren();opinion.value='';syncOpinionCount();form.hidden=true;
+    function prepare(titleText) {
+      $('review-heading').textContent=titleText;
+      reviewing=[];detailRow=null;batchMode='review';
+      panel.replaceChildren();opinion.value='';syncOpinionCount();form.hidden=true;
+      if (escalateForm) { escalateForm.hidden=true; escalateNote.value=''; }
+      if (sheetActions) sheetActions.hidden=true;
       info('review-error');
       approve.hidden=reject.hidden=false;
-      approve.textContent='通过';reject.textContent='驳回';
+      approve.textContent=isSchool?'学校通过':'通过';
+      reject.textContent=isSchool?'学校驳回':'驳回';
       if (!box.open) box.showModal();
       box.scrollTop=0;return ++opening;
     }
     async function open(id) {
-      const ticket=prepare('申请详情');
+      const ticket=prepare(isSchool?'学校审批详情':'申请详情');
       panel.textContent='正在读取申请…';
       try {
         const r=await api.applicationDetail(id);
         if (ticket!==opening||!box.open) return;
         if (!r) {panel.textContent='此申请已不可用。';return;}
+        detailRow=r;
         panel.replaceChildren(detail(r));
-        reviewing=[r];form.hidden=r.status!=='pending';
+        if (sheetActions) sheetActions.hidden=false;
+        reviewing=[r];
+        if (isSchool) {
+          form.hidden=!(r.status==='approved'&&r.school_status==='pending');
+        } else {
+          form.hidden=r.status!=='pending';
+          if (escalateForm) escalateForm.hidden=!(r.status==='approved'&&!r.school_status);
+        }
       } catch(e) {
         if (ticket===opening&&!guard(e,verify)) panel.textContent=api.message(e);
       }
     }
+    if ($('review-print-sheet')) $('review-print-sheet').onclick=()=>{ if (detailRow) printSheet(detailRow); };
+    if ($('review-export-sheet')) $('review-export-sheet').onclick=()=>{
+      if (!detailRow) return;
+      exportSheet(detailRow);
+      message('已导出报批单 № '+code(detailRow)+'。');
+    };
     function batch(result) {
       const pass=result==='approved';
-      prepare(pass?'批量通过':'批量驳回');
-      reviewing=rows.filter(r=>chosen.has(r.id)&&r.status==='pending');
+      prepare(isSchool?(pass?'批量学校通过':'批量学校驳回'):(pass?'批量通过':'批量驳回'));
+      reviewing=rows.filter(r=>chosen.has(r.id)&&(isSchool?(r.status==='approved'&&r.school_status==='pending'):r.status==='pending'));
       if (!reviewing.length||reviewing.length>100) {panel.textContent='每次请选择 1 至 100 项待审批的申请。';return;}
       panel.append(el('p','本次处理 '+reviewing.length+' 项，将使用同一条审批意见。','fine'));
       const items=el('div','','batch-items');
@@ -511,18 +679,40 @@ window.ApplyCenter=(()=>{
       }
       panel.append(items);
       approve.hidden=!pass;reject.hidden=pass;
-      (pass?approve:reject).textContent=pass?'确认通过':'确认驳回';form.hidden=false;
+      (pass?approve:reject).textContent=isSchool?(pass?'确认学校通过':'确认学校驳回'):(pass?'确认通过':'确认驳回');
+      form.hidden=false;
+    }
+    function batchEscalateOpen() {
+      prepare('批量上报学校审批');
+      batchMode='escalate';
+      reviewing=rows.filter(r=>chosen.has(r.id)&&r.status==='approved'&&!r.school_status);
+      if (!reviewing.length||reviewing.length>100) {panel.textContent='请选择 1 至 100 项社团已通过且未上报学校的申请。';return;}
+      panel.append(el('p','本次上报 '+reviewing.length+' 项至学校审批，学校审批人将可见并留痕审批。','fine'));
+      const items=el('div','','batch-items');
+      for (const r of reviewing) {
+        const item=el('details');item.append(el('summary',r.email+' · '+types[r.kind][0]+' · '+title(r)),detail(r));items.append(item);
+      }
+      panel.append(items);
+      if (escalateForm) escalateForm.hidden=false;
     }
     $('batch-approve').onclick=()=>batch('approved');
     $('batch-reject').onclick=()=>batch('rejected');
+    if (batchEscalate) batchEscalate.onclick=()=>batchEscalateOpen();
     $('review-close').onclick=()=>{if (!busy) box.close();};
     box.addEventListener('click',e=>{
-      if (e.target!==box||busy||(!form.hidden&&opinion.value.trim())) return;
+      if (e.target!==box||busy||(!form.hidden&&opinion.value.trim())||(escalateForm&&!escalateForm.hidden&&escalateNote.value.trim())) return;
       const r=box.getBoundingClientRect();
       if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) box.close();
     });
     box.addEventListener('cancel',e=>{if (busy) e.preventDefault();});
-    box.addEventListener('close',()=>{if (box.open) return; opening++;reviewing=[];opinion.value='';syncOpinionCount();panel.replaceChildren();});
+    box.addEventListener('close',()=>{
+      if (box.open) return;
+      opening++;reviewing=[];detailRow=null;opinion.value='';syncOpinionCount();
+      if (escalateNote) escalateNote.value='';
+      if (escalateForm) escalateForm.hidden=true;
+      if (sheetActions) sheetActions.hidden=true;
+      panel.replaceChildren();
+    });
     form.onsubmit=async e=>{
       e.preventDefault();
       if (busy||stopped||!reviewing.length||!e.submitter||e.submitter.hidden) return;
@@ -531,13 +721,35 @@ window.ApplyCenter=(()=>{
       $('review-close').disabled=approve.disabled=reject.disabled=opinion.disabled=true;
       info('review-error');
       try {
-        const n=await api.reviewApplications(reviewing.map(r=>r.id),decision,opinion.value);
+        const n=isSchool
+          ?await api.schoolReviewApplications(reviewing.map(r=>r.id),decision,opinion.value)
+          :await api.reviewApplications(reviewing.map(r=>r.id),decision,opinion.value);
         if (stopped) return;
-        chosen.clear();box.close();message('已'+(decision==='approved'?'通过':'驳回')+' '+n+' 项申请，成员可查看结果。');
+        chosen.clear();box.close();
+        message((isSchool?'学校已':'已')+(decision==='approved'?'通过':'驳回')+' '+n+' 项申请，成员可查看结果与意见。');
       } catch(err) {
         if (!stopped&&!guard(err,verify)) info('review-error',api.message(err),true);
       } finally {
         busy=false;$('review-close').disabled=approve.disabled=reject.disabled=opinion.disabled=false;
+        signature=null;
+        refresh();
+      }
+    };
+    if (escalateForm) escalateForm.onsubmit=async e=>{
+      e.preventDefault();
+      if (busy||stopped||isSchool||!reviewing.length) return;
+      busy=true;version++;
+      $('review-close').disabled=escalateBtn.disabled=escalateNote.disabled=true;
+      info('review-error');
+      try {
+        const n=await api.escalateApplications(reviewing.map(r=>r.id),escalateNote.value);
+        if (stopped) return;
+        chosen.clear();box.close();
+        message('已上报 '+n+' 项申请至学校审批，学校审批人可查看并处理。');
+      } catch(err) {
+        if (!stopped&&!guard(err,verify)) info('review-error',api.message(err),true);
+      } finally {
+        busy=false;$('review-close').disabled=escalateBtn.disabled=escalateNote.disabled=false;
         signature=null;
         refresh();
       }
@@ -554,17 +766,20 @@ window.ApplyCenter=(()=>{
       finally {download.disabled=!totalMatched;}
     };
     function stats(data) {
-      $('review-count').textContent=String(data.pending);
-      $('review-count').hidden=!data.pending;
+      const badgeCount=isSchool?(data.school_pending||0):(data.pending||0);
+      $('review-count').textContent=String(badgeCount);
+      $('review-count').hidden=!badgeCount;
       const target=$('apply-stats');
-      if (target.dataset.fingerprint===JSON.stringify(data)) return;
+      if (!target||target.dataset.fingerprint===JSON.stringify(data)) return;
       target.dataset.fingerprint=JSON.stringify(data);target.replaceChildren();
-      for (const k of ['total','pending','approved','rejected','withdrawn']) {
-        const item=el('div');item.append(el('dt',states[k]||'累计申请'),el('dd',String(data[k])));target.append(item);
+      const extra={school_pending:'待学校审批',school_approved:'学校已通过',school_rejected:'学校已驳回'};
+      for (const k of ['total','pending','approved','rejected','withdrawn','school_pending','school_approved','school_rejected']) {
+        if (data[k]===undefined) continue;
+        const item=el('div');item.append(el('dt',states[k]||extra[k]||'累计申请'),el('dd',String(data[k])));target.append(item);
       }
     }
     async function showMember() {
-      if (!picked||stopped) return;
+      if (!picked||stopped||isSchool) return;
       const ticket=++historyVersion;
       try {
         const [submissions,memberApps]=await Promise.all([
@@ -578,7 +793,7 @@ window.ApplyCenter=(()=>{
         historyKey=fingerprint;
         const details=el('details');details.open=!!history.querySelector('details')?.open;
         details.append(el('summary','申请 '+requests.length+' 项 · 任务提交 '+submissions.length+' 项'));
-        for (const r of requests) details.append(button(types[r.kind][0]+' · '+title(r)+' · '+states[r.status],()=>open(r.id)));
+        for (const r of requests) details.append(button(types[r.kind][0]+' · '+title(r)+' · '+states[r.status]+(r.school_status?' / '+schoolStates[r.school_status]:''),()=>open(r.id)));
         for (const t of submissions) {
           details.append(el('h4',t.title+(t.withdrawn_at?'（已撤回）':'')),
             el('p',stamp(t.submitted_at)+' 北京时间 · '+(t.note||'已标记完成'),'prose'));
@@ -609,7 +824,7 @@ window.ApplyCenter=(()=>{
         const [pageData,statData,users]=await Promise.all([
           api.adminApplications({...params,limit:pageSize,offset:page*pageSize,paged:true}),
           api.applicationStats(),
-          api.list()
+          isSchool?Promise.resolve([]):api.list()
         ]);
         if (ticket!==version) return;
         totals=statData;
@@ -624,12 +839,12 @@ window.ApplyCenter=(()=>{
         const memberOptions=Object.fromEntries(users.filter(u=>u.role==='member').map(u=>[u.id,u.email]));
         for (const r of items) memberOptions[r.user_id]=r.email;
         options(select,memberOptions,'全部成员');
-        const identity=JSON.stringify([page,totalMatched,statData,params,items.map(r=>r.id+'/'+r.revision+'/'+r.email)]);
+        const identity=JSON.stringify([page,totalMatched,statData,params,items.map(r=>r.id+'/'+r.revision+'/'+r.email+'/'+(r.school_status||''))]);
         if (identity!==signature) {
           signature=identity;rows=items;
-          for (const id of chosen) if (!rows.some(r=>r.id===id&&r.status==='pending')) chosen.delete(id);
+          for (const id of chosen) if (!rows.some(r=>r.id===id&&isSelectable(r))) chosen.delete(id);
           draw();
-          if (box.open && !form.hidden && reviewing.some(item=>!rows.some(r=>r.id===item.id&&r.status==='pending'))) {
+          if (box.open && !form.hidden && reviewing.some(item=>!rows.some(r=>r.id===item.id&&(isSchool?(r.school_status==='pending'):r.status==='pending')))) {
             form.hidden=true;
             info('review-error','申请已被处理或撤回，请关闭后重新核对。',true);
           }
@@ -646,11 +861,12 @@ window.ApplyCenter=(()=>{
       }
     }
     $('review-refresh').onclick=()=>{message();signature=null;refresh();};
-    $('stats-refresh').addEventListener('click',refresh);
+    if (!isSchool && $('stats-refresh')) $('stats-refresh').addEventListener('click',refresh);
     watch(refresh);
-    return {refresh,member,lock(){
-      version++;opening++;historyVersion++;stopped=true;chosen.clear();picked=null;rows=[];reviewing=[];
+    return {refresh,member,openDetail:open,lock(){
+      version++;opening++;historyVersion++;stopped=true;chosen.clear();picked=null;detailRow=null;rows=[];reviewing=[];
       list.replaceChildren();history.replaceChildren();panel.replaceChildren();opinion.value='';
+      if (escalateNote) escalateNote.value='';
     }};
   }
   return {admin,member};

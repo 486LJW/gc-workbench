@@ -38,6 +38,16 @@ function setupDeskCloud(desk,actor,verify) {
   };
   const dispatch=setupDispatch(desk,actor,protectedError);
   const catalogPub=setupCatalogPublish(desk,actor,protectedError);
+  const pubToggle=$('wb-publish-toggle');
+  if (pubToggle && actor.role==='admin') {
+    pubToggle.setAttribute('aria-pressed','false');
+    pubToggle.onclick=()=>{
+      const next=pubToggle.getAttribute('aria-pressed')!=='true';
+      pubToggle.setAttribute('aria-pressed',String(next));
+      dispatch.setPublishVisible(next);
+      catalogPub.setPublishVisible(next);
+    };
+  }
   let received=false;
   const version=desk.document.querySelector('.version');
   if (version) version.textContent='账号工作簿';
@@ -160,7 +170,10 @@ function setupDeskCloud(desk,actor,verify) {
       state('待同步','停改 2 秒后将自动上传。');
       timer=setTimeout(()=>run(true),Math.max(0,due-Date.now()));
     } else if (last) state('已同步','本机与云端内容一致。');
-    else state('自动同步已开启','当前工作簿为空，首次更改后自动上传。');
+    else if (actor.role==='member' && known && received) {
+      state('自动同步已开启','登录后将自动同步工作簿到云端。');
+      timer=setTimeout(()=>run(true),400);
+    } else state('自动同步已开启','当前工作簿为空，首次更改后自动上传。');
   }
   book.onCommit=()=>{
     if (applying||locked||corrupt) return;
@@ -249,7 +262,7 @@ function setupDeskCloud(desk,actor,verify) {
         accept(row);
         received=true;
       }
-      if (upload&&!deferred&&(manual||auto.checked&&(local.pending&&Date.now()>=due))) {
+      if (upload&&!deferred&&(manual||auto.checked&&(local.pending&&Date.now()>=due || (actor.role==='member'&&!last)))) {
         const raw=local.raw;
         if (!auto.checked && last && last.workbook!==raw && last.synced_at!==local.base) {
           preserve(last.workbook,last.synced_at,'手动同步前的云端版本');
@@ -373,7 +386,7 @@ function setupDispatch(desk,actor,protectedError) {
   const isAdmin=actor.role==='admin';
   const choice=$('activity-choice'), use=$('activity-use'), refreshButton=$('activity-refresh');
   const wbNew=$('wb-activity-new'), wbEdit=$('wb-activity-edit'), wbDelete=$('wb-activity-delete');
-  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='', queuedChoice='', editingEvent=null;
+  let catalog=null, epoch=0, locked=false, deferred=false, reconcileTimer, error='', notice='', queuedChoice='', editingEvent=null, publishVisible=false;
   const route=()=>desk.location.hash.slice(1);
   const hasSource=row=>row.term?.cloudId;
   const tools={calendar:'报名',event:'活动页',signin:'签到表',dashboard:'看板',training:'培训',budget:'预算',...(isAdmin?{schedule:'排班'}:{})};
@@ -572,9 +585,9 @@ function setupDispatch(desk,actor,protectedError) {
     use.hidden=key==='schedule';
     use.disabled=!selected||!!error||refreshButton.disabled;
     use.textContent=active?.cloudId===selected?.id && selected?'定位'+action:'切换到'+action;
-    if (wbNew) wbNew.hidden=!isAdmin;
-    if (wbEdit) { wbEdit.hidden=!isAdmin||!selected; wbEdit.disabled=refreshButton.disabled; }
-    if (wbDelete) { wbDelete.hidden=!isAdmin||!selected; wbDelete.disabled=refreshButton.disabled; }
+    if (wbNew) wbNew.hidden=!isAdmin||!publishVisible;
+    if (wbEdit) { wbEdit.hidden=!isAdmin||!publishVisible||!selected; wbEdit.disabled=refreshButton.disabled; }
+    if (wbDelete) { wbDelete.hidden=!isAdmin||!publishVisible||!selected; wbDelete.disabled=refreshButton.disabled; }
     const archived=terms().filter(row=>row.term?.deleted || row.term?.priorChecks?.length);
     $('activity-history').hidden=!archived.length;
     $('activity-history').textContent=archived.some(row=>row.term.deleted)?'已删除记录':'历史签到';
@@ -821,7 +834,7 @@ function setupDispatch(desk,actor,protectedError) {
       } finally { btn.disabled=$('wb-event-cancel').disabled=false; }
     };
   }
-  return {refresh,bookChanged,editing:lockedTool,lock(){
+  return {refresh,bookChanged,editing:lockedTool,setPublishVisible(v){publishVisible=!!v;display();},lock(){
     locked=true;epoch++;
     clearTimeout(reconcileTimer);
     if ($('wb-activity-box')?.open) $('wb-activity-box').close();
@@ -838,13 +851,13 @@ function setupCatalogPublish(desk,actor,protectedError) {
   const bar=$('resource-publish'), box=$('wb-catalog-box');
   if (actor.role!=='admin' || !bar || !box) {
     if (bar) bar.hidden=true;
-    return {refresh(){},lock(){}};
+    return {refresh(){},setPublishVisible(){},lock(){}};
   }
   const kindByTool={equipment:'booking',maintenance:'booking',inventory:'loan',ledger:'loan'};
   const choice=$('wb-catalog-choice'), refreshBtn=$('wb-catalog-refresh'), newBtn=$('wb-catalog-new');
   const editBtn=$('wb-catalog-edit'), toggleBtn=$('wb-catalog-toggle'), delBtn=$('wb-catalog-delete');
   const info=$('wb-catalog-info'), status=$('wb-catalog-status'), label=$('wb-catalog-label');
-  let items=[], locked=false, epoch=0, error='', notice='', editing=null, currentKind='';
+  let items=[], locked=false, epoch=0, error='', notice='', editing=null, currentKind='', publishVisible=false;
   const route=()=>desk.location.hash.slice(1);
   const kindItems=kind=>items.filter(c=>c.kind===kind);
   const selectedItem=()=>kindItems(currentKind).find(c=>c.id===choice.value)||null;
@@ -871,8 +884,8 @@ function setupCatalogPublish(desk,actor,protectedError) {
     if (locked) return;
     const kind=kindByTool[route()]||'';
     currentKind=kind;
-    bar.hidden=!kind;
-    if (!kind) return;
+    bar.hidden=!kind||!publishVisible;
+    if (bar.hidden) return;
     const list=kindItems(kind), enabledCount=list.filter(c=>c.enabled).length;
     label.textContent=(kind==='booking'?'可预约设备清单':'可借仪器清单')+'（已启用 '+enabledCount+' / 共 '+list.length+'）';
     newBtn.textContent=kind==='booking'?'发布设备':'发布仪器';
@@ -1076,7 +1089,7 @@ function setupCatalogPublish(desk,actor,protectedError) {
   const watch=window.MutationObserver && new MutationObserver(()=>display());
   watch?.observe(desk.document.getElementById('workspace'),{childList:true});
   display();
-  return {refresh,lock(){
+  return {refresh,setPublishVisible(v){publishVisible=!!v;display();},lock(){
     locked=true;epoch++;
     bar.hidden=true;
     if (box.open) box.close();
