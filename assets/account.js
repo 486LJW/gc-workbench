@@ -19,6 +19,7 @@ window.Account = (() => {
   const usersKey = prefix + ':users';
   const tasksKey = prefix + ':tasks';
   const activitiesKey = prefix + ':activities';
+  const adminWorkbenchKey = prefix + ':admin-workbench';
   const bookKey = id => prefix + ':workbook:' + id;
   const eventKey = prefix + ':logout';
   // 同一来源的不同 Pages 子目录，或演示切换为正式项目，也不能复用上一个账号的暂存。
@@ -26,7 +27,12 @@ window.Account = (() => {
   const recoveryKey = 'gc.desk.tab.v1:srcdoc';
   const adminId = 'demo-admin';
   const clean = v => String(v).trim().toLowerCase();
+  const normMap = {'\u3000':' ','\uFF0D':'-','\u2014':'-','\u2013':'-','\u2010':'-','\u2011':'-','\u2012':'-','\u2015':'-','\uFF3F':'_','\uFF0E':'.','\u00B7':'.'};
+  const normKey = v => String(v ?? '').normalize('NFKC').replace(/[\u3000\uFF0D\u2014\u2013\u2010\u2011\u2012\u2015\uFF3F\uFF0E\u00B7]/g, ch => normMap[ch] || ch).replace(/\s+/g, '').toLowerCase();
+  const normAsset = v => normKey(v).toUpperCase();
+  const hasInvisible = v => /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/.test(String(v ?? ''));
   const now = () => new Date().toISOString();
+  const bjMs = s => Date.parse(s + ':00+08:00');
   class AccountError extends Error {
     constructor(message,code='input') { super(message); this.code = code; }
   }
@@ -35,17 +41,30 @@ window.Account = (() => {
     return error instanceof AccountError ? error.message : '操作未完成。请检查站点存储权限和网络后重试。';
   }
   const taskErrors = new Map([
-    ['GC_ENROLL_STATE','名额或报名状态已变化。仅活动当天的正式席位可以签到。'],
+    ['GC_WORKBENCH_MISSING','管理员完整工作台载荷尚未配置，请确认数据库已导入载荷。'],
+    ['GC_WORKBENCH_INPUT','工作台载荷格式或校验值无效。'],
+    ['GC_ENROLL_STATE','名额或报名状态已变化。仅活动开始前 30 分钟至结束前的正式席位可以签到。'],
+    ['GC_ENROLL_ENDED','活动已结束，无法报名。'],
+    ['GC_ENROLL_REMOVED','你已被管理员移出该场活动，无法自行重新报名。'],
+    ['GC_ENROLL_CANCEL_LOCKED','活动已开始或已结束，不能取消报名。'],
+    ['GC_ENROLL_CHECK_WINDOW','仅活动开始前 30 分钟至活动结束前开放签到。'],
     ['GC_RESOURCE_INPUT','请核对资产编号和名称，结束须晚于开始与当前时间。'],
+    ['GC_RESOURCE_WINDOW','起始时间超出允许范围（预约限提前 30 天内，借用限 24 小时内，且不可早于当前 15 分钟）。'],
+    ['GC_RESOURCE_DURATION','单次时长超出上限（设备预约最长 8 小时，仪器借用最长 7 天）。'],
+    ['GC_RESOURCE_QUOTA','已达到同时占用配额上限（预约最多 3 项，借用最多 2 项），请先办结已有记录。'],
+    ['GC_RESOURCE_LOAN','当前存在逾期未还仪器，请先归还后再登记新的借用。'],
     ['GC_RESOURCE_BUSY','此编号在所选时段已被占用或有逾期未还记录，请换时段或联系负责人。'],
-    ['GC_RESOURCE_STATE','没有可操作的个人记录，请刷新后核对。'],
+    ['GC_RESOURCE_STATE','没有可操作的记录，请刷新后核对。'],
     ['GC_NOTICE_STATE','请检查公告内容或刷新后重试。'],
     ['GC_APPLY_INPUT','请检查必填项、日期和时段。数量须为正整数，金额须大于零且至多两位小数。'],
     ['GC_APPLY_CONFLICT','记录已更新或无权操作，本次未更改。请重新核对状态。'],
+    ['GC_APPLY_QUOTA','已达到个人申请配额上限（草稿与待审批各最多 20 项），请清理或等待审批后再试。'],
+    ['GC_RATE_LIMIT','操作过于频繁，已触发账号频率限制，请稍后再试。'],
     ['GC_ROOM_CONFLICT','该场地同时段已有获批预约，本次未更改。请核对地点和时间。'],
     ['GC_BOOK_INPUT','请同步有效的工作簿，原始 JSON 不能超过 4 MiB。'],
     ['GC_BOOK_CONFLICT','云端已更新，将自动重新核对版本。'],
     ['GC_ACTIVITY_INPUT','请核对活动名称、日期、场地、名额及北京时间。结束时间须晚于开始时间。'],
+    ['GC_ACTIVITY_DUPLICATE','同日期同场地存在时段重叠的活动，请核对地点或时间。'],
     ['GC_ACTIVITY_CONFLICT','此活动已被修改或删除。请刷新并重新核对。'],
     ['GC_TASK_INPUT','请填写标题（最多 80 字）、说明（最多 2000 字）和有效截止时间。'],
     ['GC_TASK_DUE','截止时间须晚于当前时间。'],
@@ -95,9 +114,31 @@ window.Account = (() => {
     return {id,email,role,created_at:now(),enabled:true,version:1,opens:0,last_opened:null,summary:null,shared_at:null};
   }
   function write(users) { localStorage.setItem(usersKey,JSON.stringify(users)); }
+  function realSummary(userId) {
+    const data = service();
+    const apps = applications();
+    const acts = new Map(localActivities().map(a => [a.id, a]));
+    let registrations = 0, attendance = 0, trainings = 0;
+    for (const e of data.events) {
+      if (e.user_id !== userId || e.cancelled_at) continue;
+      registrations++;
+      if (e.checked_at) {
+        attendance++;
+        const name = acts.get(e.activity_id)?.name || e.snapshot?.name || '';
+        if (/培训|带练/.test(name)) trainings++;
+      }
+    }
+    let equipment = data.resources.filter(r => r.user_id === userId).length;
+    for (const a of apps) {
+      if (a.user_id !== userId || a.status !== 'approved') continue;
+      if (a.kind === 'training') trainings++;
+      if (a.kind === 'equipment') equipment++;
+    }
+    return {registrations, attendance, trainings, equipment};
+  }
   function visible(row) {
-    const {id,email,role,created_at,enabled,opens,last_opened,summary,shared_at} = row;
-    return {id,email,role,created_at,enabled,opens,last_opened,summary,shared_at};
+    const {id,email,role,created_at,enabled,opens,last_opened,shared_at} = row;
+    return {id,email,role,created_at,enabled,opens,last_opened,summary:realSummary(id),shared_at:shared_at||last_opened};
   }
   async function verifier(password,salt) {
     if (!globalThis.crypto?.subtle) fail('演示密码校验需要 HTTPS 或本地安全环境。');
@@ -309,21 +350,43 @@ window.Account = (() => {
   async function opened() {
     checkConfig();
     if (!demo) return rpc('gc_open');
+    const users=records(),row=localActor(users),ts=Date.now();
+    // 5 分钟冷却频控，防止脚本刷爆打开次数。
+    if (!row.last_opened || ts-Date.parse(row.last_opened)>=300000) {
+      row.opens++;
+      row.last_opened=new Date(ts).toISOString();
+      write(users);
+    }
+  }
+  async function share() {
+    checkConfig();
+    // 不信任客户端数字：由服务端从真实报名/签到/借用/申请聚合。
+    if (!demo) return rpc('gc_share',{p_registrations:0,p_attendance:0,p_trainings:0,p_equipment:0});
     const users=records(),row=localActor(users);
-    row.opens++;
-    row.last_opened=now();
+    row.summary=realSummary(row.id);row.shared_at=now();
     write(users);
   }
-  async function share(values) {
+  async function adminWorkbench() {
     checkConfig();
-    const {registrations,attendance,trainings,equipment}=values;
-    const summary={registrations,attendance,trainings,equipment};
-    if (!Object.values(summary).every(n=>Number.isInteger(n) && n>=0 && n<=2147483647) || attendance>registrations)
-      fail('概览数字有误，请核对工作簿。');
-    if (!demo) return rpc('gc_share',{p_registrations:registrations,p_attendance:attendance,p_trainings:trainings,p_equipment:equipment});
-    const users=records(),row=localActor(users);
-    row.summary=summary;row.shared_at=now();
-    write(users);
+    if (!demo) {
+      const res=await rpc('gc_admin_workbench');
+      if (!res?.payload || !String(res.payload).includes('id="bundle"')) taskError('GC_WORKBENCH_MISSING');
+      return res.payload;
+    }
+    localActor(records(),true);
+    const payload=localStorage.getItem(adminWorkbenchKey) || globalThis.GC_DEMO_ADMIN_WORKBENCH || '';
+    if (!payload || !payload.includes('id="bundle"')) taskError('GC_WORKBENCH_MISSING');
+    return payload;
+  }
+  async function setAdminWorkbench(payload,sha256) {
+    checkConfig();
+    const digest=String(sha256??'').trim().toLowerCase();
+    if (typeof payload!=='string' || !payload.includes('id="bundle"') || !/^[0-9a-f]{64}$/.test(digest))
+      taskError('GC_WORKBENCH_INPUT');
+    if (!demo) return rpc('gc_set_admin_workbench',{p_payload:payload,p_sha256:digest});
+    localActor(records(),true);
+    localStorage.setItem(adminWorkbenchKey,payload);
+    return {key:'workbench_full',sha256:digest,updated_at:now()};
   }
   // 本地模式存放发布时的名单。支持 Web Locks 的浏览器中，同源各标签页按顺序修改任务。
   function localChange(change) {
@@ -462,7 +525,7 @@ window.Account = (() => {
     for (const u of users) {
       result.opens+=u.opens;
       if (!u.summary) continue;
-      result.shared++;
+      if (u.summary.registrations||u.summary.attendance||u.summary.trainings||u.summary.equipment) result.shared++;
       for (const k of ['registrations','attendance','trainings','equipment']) result[k]+=u.summary[k];
     }
     return result;
@@ -525,7 +588,7 @@ window.Account = (() => {
     place=String(place??'').trim();
     description=String(description).trim();
     const validTime=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-    if (!name || name.length>40 || !place || place.length>60 || /[\x00-\x1f\x7f]/.test(name+place)
+    if (!name || name.length>40 || !place || place.length>60 || /[\x00-\x1f\x7f]/.test(name+place) || hasInvisible(name+place+description)
         || description.length>2000 || !/^[1-9]\d{3}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day))
         || new Date(day).toISOString().slice(0,10)!==day || !validTime(starts) || !validTime(ends) || starts>=ends
         || !Number.isInteger(capacity) || capacity<1 || capacity>99999) taskError('GC_ACTIVITY_INPUT');
@@ -535,6 +598,9 @@ window.Account = (() => {
       localActor(records(),true);
       const rows=localActivities(),index=rows.findIndex(a=>a.id===id);
       if (id ? rows[index]?.revision!==revision : revision!==0) taskError('GC_ACTIVITY_CONFLICT');
+      const placeKey=normKey(place);
+      if (rows.some(a=>a.day===day && normKey(a.place)===placeKey && a.starts<ends && starts<a.ends && a.id!==id))
+        taskError('GC_ACTIVITY_DUPLICATE');
       const item={id:id||crypto.randomUUID(),revision:revision+1,name,day,starts,ends,place,capacity,description,updated_at:now()};
       if (id) rows[index]=item;
       else rows.push(item);
@@ -574,7 +640,7 @@ window.Account = (() => {
       const value=values[k]??'';
       if (typeof value!=='string'&&typeof value!=='number') invalid();
       const v=String(value).trim();
-      if (v.length>limits[k] || (k!=='note'&&/[\u0000-\u001f\u007f]/.test(v)) || v.includes('\0')) invalid();
+      if (v.length>limits[k] || (k!=='note'&&/[\u0000-\u001f\u007f]/.test(v)) || hasInvisible(v)) invalid();
       if (!v&&submit&&k!=='note') invalid();
       if (v) data[k]=v;
     }
@@ -616,9 +682,18 @@ window.Account = (() => {
           item.status===(submit?'pending':'draft') && JSON.stringify(item.fields)===JSON.stringify(fields)) return item;
       if (item ? item.user_id!==u.id || item.revision!==revision || item.status!=='draft' : revision!==0)
         taskError('GC_APPLY_CONFLICT');
+      const nowMs=Date.parse(at);
       if (!item) {
+        if (rows.filter(r=>r.user_id===u.id && Date.parse(r.created_at)>=nowMs-3600000).length>=25)
+          taskError('GC_RATE_LIMIT');
+        if (!submit && rows.filter(r=>r.user_id===u.id && r.status==='draft').length>=20)
+          taskError('GC_APPLY_QUOTA');
+        if (submit && rows.filter(r=>r.user_id===u.id && r.status==='pending').length>=20)
+          taskError('GC_APPLY_QUOTA');
         item={id,user_id:u.id,created_at:at,reviewed_at:null,withdrawn_at:null,reviewer_id:null,reviewer_email:null,opinion:''};
         rows.unshift(item);
+      } else if (submit && rows.filter(r=>r.user_id===u.id && r.status==='pending').length>=20) {
+        taskError('GC_APPLY_QUOTA');
       }
       return Object.assign(item,{kind,fields,revision:revision+1,updated_at:at,
         status:submit?'pending':'draft',submitted_at:submit?at:null});
@@ -646,23 +721,59 @@ window.Account = (() => {
     return applications().filter(r=>r.status!=='draft'&&emails.has(r.user_id))
       .map(r=>({...r,email:emails.get(r.user_id)})).sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at));
   }
-  async function adminApplications() {
+  const kindLabels={equipment:'设备借用',material:'物资领用',room:'场地使用',event:'活动立项',budget:'经费预算',training:'培训带练',other:'其他'};
+  function filterAdminRows(all,opts={}) {
+    const q=String(opts.query??'').trim().toLowerCase();
+    return all.filter(r=>{
+      const day=new Date(Date.parse(r.submitted_at)+28800000).toISOString().slice(0,10);
+      return (!opts.status||r.status===opts.status)&&(!opts.kind||r.kind===opts.kind)&&
+        (!opts.user||r.user_id===opts.user)&&(!opts.from||day>=opts.from)&&(!opts.to||day<=opts.to)&&
+        (!q||[r.email,r.kind,kindLabels[r.kind]||'',r.id,r.id.replaceAll('-','').slice(0,12),...Object.values(r.fields||{}),r.reviewer_email,r.opinion].join(' ').toLowerCase().includes(q));
+    });
+  }
+  async function adminApplications(opts={}) {
     checkConfig();
-    return demo?adminRows():rpc('gc_admin_applications');
+    const paged=!!opts.paged;
+    const hasFilter=['status','kind','user','from','to','query','limit','offset'].some(k=>opts[k]!==undefined&&opts[k]!==''&&opts[k]!==null);
+    const limit=Math.min(200,Math.max(1,Number(opts.limit)||50));
+    const offset=Math.max(0,Number(opts.offset)||0);
+    if (!demo) {
+      const payload=hasFilter?{p_status:opts.status||null,p_kind:opts.kind||null,p_user:opts.user||null,
+        p_from:opts.from||null,p_to:opts.to||null,p_query:opts.query||null,p_limit:limit,p_offset:offset}:{};
+      const res=await rpc('gc_admin_applications',payload);
+      if (Array.isArray(res)) return paged?{items:res,total:res.length,limit,offset,has_more:false}:res;
+      return paged?res:(res?.items||[]);
+    }
+    const matched=filterAdminRows(adminRows(),opts);
+    const items=matched.slice(offset,offset+limit);
+    const result={items,total:matched.length,limit,offset,has_more:matched.length>offset+limit};
+    return paged?result:items;
   }
   async function applicationDetail(id) {
     checkConfig();
     if (!demo) return rpc('gc_admin_application',{p_id:id});
     return adminRows().find(r=>r.id===id)||null;
   }
-  async function exportApplications() {
+  async function exportApplications(opts={}) {
     checkConfig();
-    return demo?adminRows():rpc('gc_admin_application_export');
+    const hasFilter=['status','kind','user','from','to','query','limit','offset'].some(k=>opts[k]!==undefined&&opts[k]!==''&&opts[k]!==null);
+    const limit=Math.min(1000,Math.max(1,Number(opts.limit)||500));
+    const offset=Math.max(0,Number(opts.offset)||0);
+    if (!demo) {
+      const payload=hasFilter?{p_status:opts.status||null,p_kind:opts.kind||null,p_user:opts.user||null,
+        p_from:opts.from||null,p_to:opts.to||null,p_query:opts.query||null,p_limit:limit,p_offset:offset}:{};
+      return rpc('gc_admin_application_export',payload);
+    }
+    return filterAdminRows(adminRows(),opts).slice(offset,offset+limit);
   }
-  async function applicationStats() {
+  async function applicationStats(opts={}) {
     checkConfig();
-    if (!demo) return rpc('gc_admin_application_stats');
-    const rows=adminRows(), out={total:rows.length,pending:0,approved:0,rejected:0,withdrawn:0};
+    const hasFilter=['kind','user','from','to'].some(k=>opts[k]!==undefined&&opts[k]!==''&&opts[k]!==null);
+    if (!demo) {
+      const payload=hasFilter?{p_kind:opts.kind||null,p_user:opts.user||null,p_from:opts.from||null,p_to:opts.to||null}:{};
+      return rpc('gc_admin_application_stats',payload);
+    }
+    const rows=filterAdminRows(adminRows(),opts), out={total:rows.length,pending:0,approved:0,rejected:0,withdrawn:0};
     for (const r of rows) out[r.status]++;
     return out;
   }
@@ -670,7 +781,7 @@ window.Account = (() => {
     checkConfig();
     opinion=String(opinion).trim();
     if (!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||
-        !['approved','rejected'].includes(status)||opinion.length>1000) taskError('GC_APPLY_INPUT');
+        !['approved','rejected'].includes(status)||opinion.length>1000||hasInvisible(opinion)) taskError('GC_APPLY_INPUT');
     if (!demo) return rpc('gc_review_applications',{p_ids:ids,p_status:status,p_opinion:opinion});
     return applyChange(true,(rows,actor,at)=>{
       const items=ids.map(id=>rows.find(r=>r.id===id));
@@ -678,7 +789,7 @@ window.Account = (() => {
       for (const r of items) {
         const f=r.fields;
         if (status==='approved' && r.kind==='room' && rows.some(x=>x.status==='approved'&&x.kind==='room'&&
-            x.fields.day===f.day&&x.fields.place.toLowerCase()===f.place.toLowerCase()&&
+            x.fields.day===f.day&&normKey(x.fields.place)===normKey(f.place)&&
             x.fields.starts<f.ends&&f.starts<x.fields.ends)) taskError('GC_ROOM_CONFLICT');
         Object.assign(r,{status,opinion,reviewed_at:at,reviewer_id:actor.id,reviewer_email:actor.email,
           updated_at:at,revision:r.revision+1});
@@ -686,13 +797,16 @@ window.Account = (() => {
       return items.length;
     });
   }
-  async function memberSubmissions(id) {
+  async function memberSubmissions(id,opts={}) {
     checkConfig();
-    if (!demo) return rpc('gc_admin_member_submissions',{p_user:id});
+    const hasPage=opts.limit!==undefined||opts.offset!==undefined;
+    const limit=Math.min(200,Math.max(1,Number(opts.limit)||50));
+    const offset=Math.max(0,Number(opts.offset)||0);
+    if (!demo) return rpc('gc_admin_member_submissions',hasPage?{p_user:id,p_limit:limit,p_offset:offset}:{p_user:id});
     localActor(records(),true);
     return localTasks().flatMap(t=>t.submissions.filter(s=>s.user_id===id)
       .map(s=>({...s,title:t.title,task_id:t.id,withdrawn_at:t.withdrawn_at})))
-      .sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at));
+      .sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at)).slice(offset,offset+limit);
   }
   // 本机草稿与服务端快照分开存放。仅由登录外层按已核验的账号取用。
   const deviceKey=id=>prefix+':device:'+id;
@@ -711,17 +825,31 @@ window.Account = (() => {
     });
   }
   function participation(data,owner) {
-    const catalog=new Map(localActivities().map(a=>[a.id,a])), places=new Map();
-    const mine=r=>!owner||r.user_id===owner;
-    const events=data.events.slice().sort((a,b)=>Number(!a.checked_at)-Number(!b.checked_at)||
-      a.joined_at.localeCompare(b.joined_at)||a.user_id.localeCompare(b.user_id)).map(r=>{
-      const activity=catalog.get(r.activity_id), n=(places.get(r.activity_id)||0)+1;
-      if (!r.cancelled_at) places.set(r.activity_id,n);
-      const status=r.cancelled_at?'cancelled':!activity?'removed':r.checked_at?'checked':n>activity.capacity?'waiting':'joined';
+    const catalog=new Map(localActivities().map(a=>[a.id,a]));
+    // 个人查询只计算本人相关活动的排位，不扫描全库无关活动。
+    const targetEvents=owner?data.events.filter(r=>r.user_id===owner).sort((a,b)=>b.joined_at.localeCompare(a.joined_at)).slice(0,200):data.events;
+    const neededActivities=owner?new Set(targetEvents.map(r=>r.activity_id)):null;
+    const activeByActivity=new Map();
+    for (const r of data.events) {
+      if (r.cancelled_at) continue;
+      if (neededActivities&&!neededActivities.has(r.activity_id)) continue;
+      const bucket=activeByActivity.get(r.activity_id)||[];
+      bucket.push(r);
+      activeByActivity.set(r.activity_id,bucket);
+    }
+    const rankOf=new Map();
+    for (const [actId,bucket] of activeByActivity) {
+      bucket.sort((a,b)=>Number(!a.checked_at)-Number(!b.checked_at)||a.joined_at.localeCompare(b.joined_at)||a.user_id.localeCompare(b.user_id));
+      bucket.forEach((r,idx)=>rankOf.set(actId+':'+r.user_id,idx+1));
+    }
+    const events=targetEvents.map(r=>{
+      const activity=catalog.get(r.activity_id), pos=rankOf.get(r.activity_id+':'+r.user_id)||0;
+      const status=r.removed_at?'kicked':r.cancelled_at?'cancelled':!activity?'removed':r.checked_at?'checked':pos>activity.capacity?'waiting':'joined';
       const {snapshot,...row}=r;
       return {...row,status,activity:activity||snapshot};
-    }).filter(mine).sort((a,b)=>b.joined_at.localeCompare(a.joined_at));
-    return {events,resources:data.resources.filter(mine),notices:data.notices.filter(n=>!n.withdrawn_at)};
+    }).sort((a,b)=>b.joined_at.localeCompare(a.joined_at));
+    const resources=(owner?data.resources.filter(r=>r.user_id===owner).slice(0,200):data.resources);
+    return {events,resources,notices:data.notices.filter(n=>!n.withdrawn_at).slice(0,50)};
   }
   async function myParticipation() {
     checkConfig();
@@ -729,11 +857,53 @@ window.Account = (() => {
     const actor=localActor(records());
     return participation(service(),actor.id);
   }
-  async function adminParticipation() {
+  async function adminParticipation(opts={}) {
     checkConfig();
-    if (!demo) return rpc('gc_admin_participation');
-    localActor(records(),true);
-    return participation(service());
+    const hasFilter=['kind','user','query','limit','offset'].some(k=>opts[k]!==undefined&&opts[k]!==''&&opts[k]!==null);
+    const kind=String(opts.kind||'all').trim().toLowerCase();
+    const query=String(opts.query||'').trim().toLowerCase();
+    const limit=Math.min(200,Math.max(1,Number(opts.limit)||50));
+    const offset=Math.max(0,Number(opts.offset)||0);
+    if (!['all','event','booking','loan','overdue'].includes(kind)) taskError('GC_RESOURCE_INPUT');
+    if (!demo) {
+      const payload=hasFilter?{p_kind:kind,p_user:opts.user||null,p_query:query||null,p_limit:limit,p_offset:offset}:{};
+      return rpc('gc_admin_participation',payload);
+    }
+    const users=records();
+    localActor(users,true);
+    const userMap=new Map(users.map(u=>[u.id,u]));
+    const full=participation(service());
+    const localNow=beijing();
+    const evBase=full.events.filter(r=>!opts.user||r.user_id===opts.user).map(r=>{
+      const u=userMap.get(r.user_id);
+      return {...r,email:u?.email||'',user_enabled:u?.enabled??false};
+    });
+    const resBase=full.resources.filter(r=>!opts.user||r.user_id===opts.user).map(r=>{
+      const u=userMap.get(r.user_id);
+      const is_overdue=r.kind==='loan'&&!r.closed_at&&r.ends<=localNow;
+      return {...r,email:u?.email||'',user_enabled:u?.enabled??false,is_overdue};
+    });
+    const evFiltered=(kind==='all'||kind==='event')?evBase.filter(r=>!query||(r.email+' '+(r.activity?.name||'')+' '+r.status).toLowerCase().includes(query)):[];
+    const resFiltered=resBase.filter(r=>{
+      const ok=kind==='all'||(kind==='booking'&&r.kind==='booking')||(kind==='loan'&&r.kind==='loan')||(kind==='overdue'&&r.is_overdue);
+      return ok&&(!query||(r.email+' '+r.name+' '+r.asset).toLowerCase().includes(query));
+    });
+    return {
+      events:evFiltered.slice(offset,offset+limit),
+      resources:resFiltered.slice(offset,offset+limit),
+      notices:full.notices,
+      totals:{
+        events:evBase.length,
+        bookings:resBase.filter(r=>r.kind==='booking').length,
+        loans:resBase.filter(r=>r.kind==='loan').length,
+        overdue:resBase.filter(r=>r.is_overdue).length,
+        filtered_events:evFiltered.length,
+        filtered_resources:resFiltered.length,
+        notices:full.notices.length
+      },
+      limit,offset,
+      has_more:evFiltered.length>offset+limit||resFiltered.length>offset+limit
+    };
   }
   async function enroll(activity,action) {
     checkConfig();
@@ -742,30 +912,66 @@ window.Account = (() => {
       const a=localActivities().find(r=>r.id===activity);
       if (!a) taskError('GC_ACTIVITY_CONFLICT');
       const row=data.events.find(r=>r.activity_id===activity&&r.user_id===id);
-      const today=beijing().slice(0,10);
-      if (action==='join'&&(!row||row.cancelled_at)&&a.day>=today) {
-        const item={user_id:id,activity_id:activity,snapshot:a,joined_at:now(),cancelled_at:null,checked_at:null};
-        if (row) Object.assign(row,item);
-        else data.events.push(item);
-      } else if (action==='cancel'&&row&&!row.cancelled_at&&!row.checked_at) row.cancelled_at=now();
-      else if (action==='check'&&a.day===today&&participation(data,id).events.some(r=>r.activity_id===activity&&r.status==='joined')) {
-        row.checked_at=now();row.snapshot=a;
-      } else taskError('GC_ENROLL_STATE');
+      const nowMs=Date.now(), startMs=bjMs(a.day+'T'+a.starts), endMs=bjMs(a.day+'T'+a.ends);
+      if (action==='join') {
+        if (nowMs>=endMs) taskError('GC_ENROLL_ENDED');
+        if (row?.removed_at) taskError('GC_ENROLL_REMOVED');
+        if (!row||row.cancelled_at) {
+          const item={user_id:id,activity_id:activity,snapshot:a,joined_at:now(),cancelled_at:null,checked_at:null,removed_at:null,remove_reason:''};
+          if (row) Object.assign(row,item);
+          else data.events.push(item);
+          return;
+        }
+      } else if (action==='cancel') {
+        if (nowMs>=startMs) taskError('GC_ENROLL_CANCEL_LOCKED');
+        if (row&&!row.cancelled_at&&!row.checked_at) { row.cancelled_at=now(); return; }
+      } else if (action==='check') {
+        if (nowMs<startMs-1800000||nowMs>endMs) taskError('GC_ENROLL_CHECK_WINDOW');
+        if (participation(data,id).events.some(r=>r.activity_id===activity&&r.status==='joined')) {
+          row.checked_at=now();row.snapshot=a; return;
+        }
+      }
+      taskError('GC_ENROLL_STATE');
+    });
+  }
+  async function adminRemoveEnrollment(activity,userId,reason='') {
+    checkConfig();
+    reason=String(reason??'').trim();
+    if (!activity||!userId||reason.length>200||hasInvisible(reason)) taskError('GC_ENROLL_STATE');
+    if (!demo) return rpc('gc_admin_remove_enrollment',{p_activity:activity,p_user:userId,p_reason:reason});
+    return serviceChange(true,(data,actorId)=>{
+      const row=data.events.find(r=>r.activity_id===activity&&r.user_id===userId&&!r.cancelled_at);
+      if (!row) taskError('GC_ENROLL_STATE');
+      const ts=now();
+      row.cancelled_at=ts;row.checked_at=null;row.removed_at=ts;row.removed_by=actorId;row.remove_reason=reason;
     });
   }
   async function useResource({kind,asset,name,starts,ends}) {
     checkConfig();
-    asset=String(asset??'').trim().toUpperCase();
+    asset=normAsset(asset);
     name=String(name??'').trim();
     const valid=s=>typeof s==='string'&&s.length===16&&s[10]==='T'&&validDay(s.slice(0,10))&&validTime(s.slice(11));
-    if (!['booking','loan'].includes(kind)||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||
+    if (!['booking','loan'].includes(kind)||!name||name.length>60||hasInvisible(name)||
         !/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)||!valid(starts)||!valid(ends)||starts>=ends) taskError('GC_RESOURCE_INPUT');
     if (!demo) return rpc('gc_use_resource',{p_kind:kind,p_asset:asset,p_name:name,p_starts:starts,p_ends:ends});
     return serviceChange(false,(data,id)=>{
-      if (ends<=beijing()) taskError('GC_RESOURCE_INPUT');
-      if (data.resources.some(r=>r.asset===asset&&!r.closed_at&&r.starts<ends&&
-           (starts<r.ends||r.kind==='loan'&&r.ends<=beijing()))) taskError('GC_RESOURCE_BUSY');
-      data.resources.unshift({id:crypto.randomUUID(),user_id:id,kind,asset,name,starts,ends,created_at:now(),closed_at:null});
+      const localNow=beijing(), nowMs=Date.now(), startMs=bjMs(starts), endMs=bjMs(ends);
+      if (ends<=localNow) taskError('GC_RESOURCE_INPUT');
+      if (startMs<nowMs-15*60000 || (kind==='booking'&&startMs>nowMs+30*86400000) || (kind==='loan'&&startMs>nowMs+86400000))
+        taskError('GC_RESOURCE_WINDOW');
+      if ((kind==='booking'&&endMs-startMs>8*3600000) || (kind==='loan'&&endMs-startMs>7*86400000))
+        taskError('GC_RESOURCE_DURATION');
+      if (kind==='loan' && data.resources.some(r=>r.user_id===id&&r.kind==='loan'&&!r.closed_at&&r.ends<=localNow))
+        taskError('GC_RESOURCE_LOAN');
+      if (kind==='booking' && data.resources.filter(r=>r.user_id===id&&r.kind==='booking'&&!r.closed_at&&r.ends>localNow).length>=3)
+        taskError('GC_RESOURCE_QUOTA');
+      if (kind==='loan' && data.resources.filter(r=>r.user_id===id&&r.kind==='loan'&&!r.closed_at).length>=2)
+        taskError('GC_RESOURCE_QUOTA');
+      if (data.resources.filter(r=>r.user_id===id&&Date.parse(r.created_at)>=nowMs-3600000).length>=10)
+        taskError('GC_RATE_LIMIT');
+      if (data.resources.some(r=>normKey(r.asset)===normKey(asset)&&!r.closed_at&&r.starts<ends&&
+           (starts<r.ends||r.kind==='loan'&&r.ends<=localNow))) taskError('GC_RESOURCE_BUSY');
+      data.resources.unshift({id:crypto.randomUUID(),user_id:id,kind,asset,name,starts,ends,created_at:now(),closed_at:null,closed_by:null,close_reason:''});
     });
   }
   async function closeResource(id) {
@@ -777,12 +983,23 @@ window.Account = (() => {
       row.closed_at=now();
     });
   }
+  async function adminCloseResource(id,reason='') {
+    checkConfig();
+    reason=String(reason??'').trim();
+    if (!id||reason.length>200||hasInvisible(reason)) taskError('GC_RESOURCE_STATE');
+    if (!demo) return rpc('gc_admin_close_resource',{p_id:id,p_reason:reason});
+    return serviceChange(true,(data,actorId)=>{
+      const row=data.resources.find(r=>r.id===id&&!r.closed_at);
+      if (!row) taskError('GC_RESOURCE_STATE');
+      row.closed_at=now();row.closed_by=actorId;row.close_reason=reason;
+    });
+  }
   async function setNotice(id,body='') {
     checkConfig();
     body=String(body).trim();
     if (!demo) return rpc('gc_notice',{p_id:id,p_body:body});
     return serviceChange(true,data=>{
-      if (id===null&&body&&body.length<=1000) {
+      if (id===null&&body&&body.length<=1000&&!hasInvisible(body)) {
         data.notices.unshift({id:crypto.randomUUID(),body,posted_at:now(),withdrawn_at:null});
       } else {
         const item=data.notices.find(n=>n.id===id&&!n.withdrawn_at);
@@ -791,7 +1008,8 @@ window.Account = (() => {
       }
     });
   }
-  return Object.freeze({myParticipation,adminParticipation,enroll,useResource,closeResource,setNotice,
+  return Object.freeze({myParticipation,adminParticipation,enroll,adminRemoveEnrollment,useResource,closeResource,adminCloseResource,setNotice,
+    adminWorkbench,setAdminWorkbench,normKey,normAsset,
     saveApplication,withdrawApplication,myApplications,adminApplications,reviewApplications,
     applicationStats,exportApplications,applicationDetail,memberSubmissions,deviceKey,syncWorkbook,myWorkbook,adminWorkbooks,adminWorkbook,activities,saveActivity,deleteActivity,
     mode,message,register,login,demoAdmin,me,logout,observe,list,setEnabled,remove,opened,share,

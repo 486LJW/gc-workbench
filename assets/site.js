@@ -418,10 +418,15 @@
     frame.id='desk';
     frame.title='工创工作台';
     const source=mount.dataset.source;
-    // 只在身份检查完成后读取原件，并按当前角色选择 iframe 内容。
-    const response=await fetch(source,{credentials:'same-origin',cache:'no-cache'});
-    if (!response.ok) throw Error('工作台文件无法读取');
-    const payload=await response.text();
+    // 只在身份检查完成后加载载荷：成员仅取公开裁剪载荷，管理员在发布站点经数据库 RPC 取完整载荷。
+    let payload;
+    if (actor.role==='admin' && source!=='app.html') {
+      payload=await auth.adminWorkbench();
+    } else {
+      const response=await fetch(source,{credentials:'same-origin',cache:'no-cache'});
+      if (!response.ok) throw Error('工作台文件无法读取');
+      payload=await response.text();
+    }
     if (!payload.includes('id="bundle"')) throw Error('工作台文件不完整');
     frame.addEventListener('load',async()=>{
       const desk=frame.contentWindow;
@@ -460,7 +465,9 @@
       }
       desk.addEventListener('hashchange',syncRoute);
       syncRoute();
-      $('share').disabled=false;
+      // 成员端不再显示无意义的「提交概要」，概要完全由服务端真实数据聚合。
+      $('share').hidden=actor.role!=='admin';
+      $('share').disabled=actor.role!=='admin';
       try { await auth.opened(); }
       catch (e) {
         if (['disabled','login'].includes(e.code)) return verify();
@@ -472,18 +479,14 @@
     frame.srcdoc=actor.role==='admin'?adapted:memberView(adapted);
     frame.hidden=true;
     mount.append(frame);
-    let draft;
-    $('share').onclick=()=>{
+    $('share').onclick=async()=>{
+      if (actor.role!=='admin') return;
       try {
-        const book=frame.contentWindow.GC;
-        const lessons=book.lessons();
-        const sum=field=>lessons.reduce((n,item)=>n+item[field],0);
-        draft={registrations:sum('registered'),attendance:sum('present'),
-          trainings:book.get('training',[]).length,equipment:book.get('equipment',[]).length};
-        displaySummary(draft);
+        const current=await auth.me();
+        displaySummary(current?.summary||{registrations:0,attendance:0,trainings:0,equipment:0});
         say('',false,'share-error');
         $('share-box').showModal();
-      } catch { say('请先核对工作簿内容。',true); }
+      } catch { say('无法读取服务端统计概要。',true); }
     };
     $('share-cancel').onclick=()=>$('share-box').close();
     $('share-box').addEventListener('click',e=>{
@@ -492,12 +495,13 @@
       if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('share-box').close();
     });
     $('share-submit').onclick=async()=>{
+      if (actor.role!=='admin') return;
       const btn=$('share-submit');
       btn.disabled=true;
       try {
-        await auth.share(draft);
+        await auth.share();
         $('share-box').close();
-        say(demo?'已更新本地演示概要。':'已提交这四项合计数。');
+        say(demo?'已按服务端记录刷新概要。':'已按服务端真实记录刷新统计概要。');
       } catch(e) {
         if (['disabled','login'].includes(e.code)) return verify();
         say(auth.message(e),true,'share-error');
@@ -524,7 +528,7 @@
     function show(row) {
       $('detail-email').textContent=row.email;
       $('activity').textContent='注册于 '+format(row.created_at)+'。工作台共打开 '+row.opens+' 次，最近一次为 '+format(row.last_opened)+'。';
-      $('timestamp').textContent=row.summary?'用户提交于 '+format(row.shared_at):'用户还没有提交工作簿概要。';
+      $('timestamp').textContent=row.summary?'服务端实时聚合（最近活跃 '+format(row.shared_at)+'）':'尚无参与记录。';
       displaySummary(row.summary);
       $('detail').showModal();
     }

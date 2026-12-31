@@ -2,7 +2,7 @@
 window.Participation=(()=>{
   const api=window.Account, $=id=>document.getElementById(id), {el}=CloudView;
   const training=a=>/培训|带练/.test(a.name);
-  const states={joined:'已报名',waiting:'候补中',checked:'已签到',cancelled:'已取消',removed:'活动已撤下'};
+  const states={joined:'已报名',waiting:'候补中',checked:'已签到',cancelled:'已取消',removed:'活动已撤下',kicked:'已清退'};
   const stamp=iso=>new Date(Date.parse(iso)+28800000).toISOString().slice(0,16).replace('T',' ');
   const now=()=>stamp(new Date().toISOString()).replace(' ','T');
   const addMinutes=(base,mins)=>{
@@ -21,7 +21,7 @@ window.Participation=(()=>{
     if (['joined','已报名','已预约'].includes(label)) return 'joined';
     if (['waiting','候补中','借用中'].includes(label)) return 'waiting';
     if (['checked','已签到','已归还','approved','已通过'].includes(label)) return 'checked';
-    if (['overdue','逾期未还','rejected','已驳回'].includes(label)) return 'overdue';
+    if (['overdue','逾期未还','rejected','已驳回','kicked','已清退'].includes(label)) return 'overdue';
     if (['notice','中心公告','培训'].includes(label)) return 'notice';
     return 'muted';
   }
@@ -50,11 +50,12 @@ window.Participation=(()=>{
     setInterval(()=>{if (!document.hidden) refresh();},15000);
   }
   function admin(verify) {
-    const panel=$('activities'), list=$('service-records'), form=$('post-notice');
+    const panel=$('activities'), list=$('service-records'), pages=$('service-pages'), form=$('post-notice');
     const find=$('service-query'), msg=$('service-status'), posts=$('posted-list');
     const summaryLine=$('service-summary'), bodyInput=$('post-body'), bodyCount=$('post-body-count');
     const filterButtons=Array.from(document.querySelectorAll('[data-service-kind]'));
-    let ticket=0,locked=false,data,people,busy=false,kindFilter='all';
+    const pageSize=20;
+    let ticket=0,locked=false,data,people,busy=false,kindFilter='all',page=0,queryTimer=null;
     const updateCount=()=>{
       if (!bodyCount) return;
       const len=bodyInput.value.length;
@@ -70,45 +71,91 @@ window.Participation=(()=>{
       if (['disabled','forbidden','login'].includes(e.code)) return verify();
       show(api.message(e),true);
     }
+    async function adminAction(call,okText) {
+      if (busy||locked) return;
+      busy=true;show();
+      try {
+        await call();
+        if (locked) return;
+        show(okText);
+        await refresh();
+      } catch(e) {error(e);}
+      finally {busy=false;}
+    }
     function draw() {
       if (!data) return;
-      const q=find.value.trim().toLowerCase();
       list.replaceChildren();
-      const totalEvents=data.events.length;
-      const totalBookings=data.resources.filter(r=>!loan(r)).length;
-      const totalLoans=data.resources.filter(loan).length;
-      const totalOverdue=data.resources.filter(r=>resourceStatus(r)==='逾期未还').length;
-      if (summaryLine) summaryLine.textContent='报名记录 '+totalEvents+' 条 · 设备预约 '+totalBookings+' 条 · 仪器借用 '+totalLoans+' 条'+(totalOverdue?' · 逾期未还 '+totalOverdue+' 条':'');
-      const add=(r,label,line,status,bucket)=>{
-        if (kindFilter==='event'&&bucket!=='event') return;
-        if (kindFilter==='booking'&&bucket!=='booking') return;
-        if (kindFilter==='loan'&&bucket!=='loan') return;
-        if (kindFilter==='overdue'&&status!=='逾期未还') return;
-        const email=people.get(r.user_id)||'已移除账号';
-        if ((email+' '+label+' '+line+' '+status).toLowerCase().includes(q))
-          list.append(card(label,email,line,status));
+      const totals=data.totals||{
+        events:data.events.length,
+        bookings:data.resources.filter(r=>!loan(r)).length,
+        loans:data.resources.filter(loan).length,
+        overdue:data.resources.filter(r=>resourceStatus(r)==='逾期未还').length
       };
+      if (summaryLine) summaryLine.textContent='报名记录 '+totals.events+' 条 · 设备预约 '+totals.bookings+' 条 · 仪器借用 '+totals.loans+' 条'+(totals.overdue?' · 逾期未还 '+totals.overdue+' 条':'');
       for (const r of data.events) {
         const a=r.activity;
-        add(r,a.name,CloudView.code(a)+' · '+CloudView.brief(a)+' · 报名 '+stamp(r.joined_at)+
-          (r.checked_at?' · 签到 '+stamp(r.checked_at):r.cancelled_at?' · 取消 '+stamp(r.cancelled_at):''),states[r.status],'event');
+        const userInfo=people.get(r.user_id);
+        const owner=(r.email||userInfo?.email||'已移除账号')+(userInfo&&!userInfo.enabled?'（已停用）':'');
+        const line=CloudView.code(a)+' · '+CloudView.brief(a)+' · 报名 '+stamp(r.joined_at)+
+          (r.checked_at?' · 签到 '+stamp(r.checked_at):r.removed_at?' · 清退 '+stamp(r.removed_at)+(r.remove_reason?'（'+r.remove_reason+'）':''):r.cancelled_at?' · 取消 '+stamp(r.cancelled_at):'');
+        const node=card(a.name,owner,line,states[r.status]||r.status);
+        if (['joined','waiting','checked'].includes(r.status)) {
+          const kick=button('清退报名',()=>{
+            if (confirm('确定将 '+owner+' 移出「'+a.name+'」并释放名额？'))
+              adminAction(()=>api.adminRemoveEnrollment(r.activity_id,r.user_id,'管理员清退'),'已清退报名并释放名额。');
+          },'text-action danger');
+          kick.dataset.adminRemoveEnrollment=r.activity_id+':'+r.user_id;
+          node.append(kick);
+        }
+        list.append(node);
       }
-      for (const r of data.resources) add(r,(loan(r)?'借用':'预约')+' · '+r.name+' / '+r.asset,
-        period(r)+(r.closed_at?' · '+resourceStatus(r)+' '+stamp(r.closed_at):''),resourceStatus(r),loan(r)?'loan':'booking');
-      if (!list.children.length) list.append(el('p',q||kindFilter!=='all'?'没有匹配的记录。':'尚无成员报名或设备记录。','fine'));
+      for (const r of data.resources) {
+        const userInfo=people.get(r.user_id);
+        const owner=(r.email||userInfo?.email||'已移除账号')+(userInfo&&!userInfo.enabled?'（已停用）':'');
+        const status=resourceStatus(r);
+        const line=period(r)+(r.closed_at?' · '+status+' '+stamp(r.closed_at)+(r.close_reason?'（'+r.close_reason+'）':''):'');
+        const node=card((loan(r)?'借用':'预约')+' · '+r.name+' / '+r.asset,owner,line,status);
+        if (!r.closed_at) {
+          const release=button('强制释放',()=>{
+            if (confirm('确定强制释放 '+owner+' 占用的 '+r.asset+' · '+r.name+'？'))
+              adminAction(()=>api.adminCloseResource(r.id,'管理员解锁释放'),'已强制释放该设备占用。');
+          },'text-action danger');
+          release.dataset.adminCloseResource=r.id;
+          node.append(release);
+        }
+        list.append(node);
+      }
+      if (!list.children.length) list.append(el('p',find.value.trim()||kindFilter!=='all'?'没有匹配的记录。':'尚无成员报名或设备记录。','fine'));
+      if (pages) {
+        pages.replaceChildren();
+        const maxFiltered=Math.max(totals.filtered_events??data.events.length,totals.filtered_resources??data.resources.length);
+        const totalPages=Math.max(1,Math.ceil(maxFiltered/pageSize));
+        pages.hidden=totalPages<=1&&page===0;
+        if (!pages.hidden) {
+          const prev=button('上一页',()=>{if (page>0) {page--;refresh();}});
+          const next=button('下一页',()=>{if (data.has_more) {page++;refresh();}});
+          prev.disabled=page===0;
+          next.disabled=!data.has_more;
+          pages.append(prev,el('span',(page+1)+' / '+totalPages),next);
+        }
+      }
     }
     for (const b of filterButtons) b.onclick=()=>{
       kindFilter=b.dataset.serviceKind;
+      page=0;
       for (const other of filterButtons) other.setAttribute('aria-pressed',String(other===b));
-      draw();
+      refresh();
     };
     async function refresh() {
       if (locked||panel.hidden||$('protected').hidden) return;
       const version=++ticket;
       try {
-        const [rows,users]=await Promise.all([api.adminParticipation(),api.list()]);
+        const [rows,users]=await Promise.all([
+          api.adminParticipation({kind:kindFilter,query:find.value.trim(),limit:pageSize,offset:page*pageSize}),
+          api.list()
+        ]);
         if (version!==ticket||locked) return;
-        data=rows;people=new Map(users.map(u=>[u.id,u.email]));
+        data=rows;people=new Map(users.map(u=>[u.id,u]));
         draw();posts.replaceChildren();
         for (const n of rows.notices) {
           const node=card(stamp(n.posted_at),n.body);
@@ -130,15 +177,16 @@ window.Participation=(()=>{
       } catch(e) {error(e);}
       finally {busy=false;}
     }
-    find.oninput=draw;
+    find.oninput=()=>{page=0;clearTimeout(queryTimer);queryTimer=setTimeout(refresh,120);};
     form.onsubmit=e=>{e.preventDefault();change(null);};
     $('service-refresh').onclick=refresh;
     $('events-refresh').addEventListener('click',refresh);
     watch(refresh);
     return {refresh,lock(){
-      locked=true;++ticket;data=people=null;kindFilter='all';
+      locked=true;++ticket;clearTimeout(queryTimer);data=people=null;kindFilter='all';page=0;
       for (const b of filterButtons) b.setAttribute('aria-pressed',String(b.dataset.serviceKind==='all'));
       if (summaryLine) summaryLine.textContent='';
+      if (pages) {pages.replaceChildren();pages.hidden=true;}
       list.replaceChildren();posts.replaceChildren();find.value='';if (bodyInput) {bodyInput.value='';updateCount();}
     }};
   }

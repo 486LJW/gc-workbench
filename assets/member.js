@@ -252,14 +252,28 @@ window.MemberDesk=(()=>{
     }
     function eventList(list,empty) {
       if (!list.length) content.append(el('p',loaded?empty:'正在读取活动…','empty-line'));
+      const currentNow=now();
       for (const a of list) {
         const row=enrolled(a.id),status=row?.status;
+        const startAt=a.day+'T'+a.starts, endAt=a.day+'T'+a.ends, checkOpens=addMinutes(startAt,-30);
+        const ended=currentNow>=endAt, started=currentNow>=startAt&&!ended;
+        const inCheckWindow=currentNow>=checkOpens&&currentNow<=endAt;
         const full=a.day+'　'+a.starts+'–'+a.ends+'\n'+a.place+' · 名额 '+a.capacity+' 人';
-        const item=card(a.name,full,a.description,status?states[status]:'');
-        if (status==='joined'&&a.day>today())
-          item.append(el('p','已获得正式席位，活动当天（'+a.day.slice(5)+'）开放签到。','member-hint'));
-        else if (status==='waiting')
-          item.append(el('p','当前正在候补排队，有空位将按报名顺序自动递补。','member-hint'));
+        const badge=status?states[status]:(ended?'已结束':'');
+        const item=card(a.name,full,a.description,badge);
+        if (status==='kicked') {
+          item.append(el('p','已被管理员移出该场活动'+(row.remove_reason?'（'+row.remove_reason+'）':'')+'，无法自行重新报名。','member-hint'));
+        } else if (ended) {
+          item.append(el('p','活动已结束，不再接受报名、签到或取消。','member-hint'));
+        } else if (status==='joined') {
+          if (inCheckWindow) {
+            item.append(el('p',started?'活动进行中，当前开放签到；已开始的活动不可取消报名。':'已进入签到时段（开始前 30 分钟至结束），现在可以签到。','member-hint'));
+          } else {
+            item.append(el('p','已获得正式席位，将于 '+checkOpens.replace('T',' ')+'（开始前 30 分钟）开放签到。','member-hint'));
+          }
+        } else if (status==='waiting') {
+          item.append(el('p',started?'活动已开始，候补排位已锁定，不可取消报名。':'当前正在候补排队，有空位将按报名顺序自动递补。','member-hint'));
+        }
         const controls=el('div','','member-actions');
         const act=(text,code)=> {
           const b=button(text,()=>change(()=>api.enroll(a.id,code),()=>code==='join'?
@@ -267,9 +281,9 @@ window.MemberDesk=(()=>{
             code==='cancel'?'text-action':'pill primary');
           b.dataset.enroll=code;b.dataset.id=a.id;controls.append(b);
         };
-        if (a.day>=today()&&(!row||status==='cancelled')) act('报名 / 候补','join');
-        if (status==='joined'&&a.day===today()) act('签到','check');
-        if (status==='joined'||status==='waiting') act('取消报名','cancel');
+        if (!ended&&(!row||status==='cancelled')) act('报名 / 候补','join');
+        if (status==='joined'&&inCheckWindow) act('签到','check');
+        if ((status==='joined'||status==='waiting')&&!started&&!ended) act('取消报名','cancel');
         item.append(controls);content.append(item);
       }
     }
@@ -291,7 +305,9 @@ window.MemberDesk=(()=>{
       const take=kind==='loan',form=el('form','','service-form');
       form.id='use-form';form.autocomplete='off';formDirty=false;
       const startDefault=now(), endDefault=addMinutes(startDefault,take?1440:60);
-      form.append(el('p','按设备标牌登记，时间为北京时间。同一资产不能重复占用。需审批的项目请先发起设备申请。','fine'));
+      form.append(el('p',take
+        ?'按设备标牌登记（北京时间）。借用限 24 小时内取用、单次最长 7 天、同时最多 2 项，存在逾期未还仪器时不可新增借用。'
+        :'按设备标牌登记（北京时间）。预约限提前 30 天内、单次最长 8 小时、同时最多 3 项，同一资产不能重复占用。','fine'));
       for (const [k,name,type] of [['asset','资产编号','text'],['name',take?'仪器名称':'设备名称','text'],
             ['starts',take?'借用时间':'开始时间','datetime-local'],['ends',take?'预计归还':'结束时间','datetime-local']]) {
         const label=el('label',name),input=el('input');
@@ -301,7 +317,7 @@ window.MemberDesk=(()=>{
         if (type==='text') input.maxLength=k==='name'?60:40;
         if (k==='asset') {
           input.placeholder='字母、数字、点、短横线或下划线（如 EX-01）';
-          input.onblur=()=>{input.value=input.value.trim().toUpperCase();};
+          input.onblur=()=>{input.value=api.normAsset(input.value);};
         }
         if (k==='name') input.placeholder=take?'例如：数字示波器':'例如：3D 打印机 A1';
         label.append(input);form.append(label);
@@ -325,7 +341,7 @@ window.MemberDesk=(()=>{
       form.append(submit);
       form.onsubmit=e=>{
         e.preventDefault();
-        const asset=$('use-asset').value.trim().toUpperCase(), name=$('use-name').value.trim();
+        const asset=api.normAsset($('use-asset').value), name=$('use-name').value.trim();
         const starts=$('use-starts').value, ends=$('use-ends').value;
         $('use-asset').value=asset;
         if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(asset)) {
@@ -334,6 +350,15 @@ window.MemberDesk=(()=>{
         if (!name) {$('use-name').focus();return msg('请填写'+(take?'仪器':'设备')+'名称。',true);}
         if (ends<=starts) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于'+(take?'借用':'开始')+'时间。',true);}
         if (ends<=now()) {$('use-ends').focus();return msg((take?'预计归还':'结束')+'时间须晚于当前北京时间。',true);}
+        const sMs=Date.parse(starts+':00+08:00'), eMs=Date.parse(ends+':00+08:00'), nMs=Date.now();
+        if (sMs<nMs-15*60000 || (!take&&sMs>nMs+30*86400000) || (take&&sMs>nMs+86400000)) {
+          $('use-starts').focus();
+          return msg(take?'借用开始时间须在当前前 15 分钟至未来 24 小时内。':'预约开始时间须在当前前 15 分钟至未来 30 天内。',true);
+        }
+        if ((!take&&eMs-sMs>8*3600000) || (take&&eMs-sMs>7*86400000)) {
+          $('use-ends').focus();
+          return msg(take?'单次仪器借用最长不超过 7 天。':'单次设备预约最长不超过 8 小时。',true);
+        }
         formDirty=false;
         change(()=>api.useResource({kind,asset,name,starts,ends}),()=>take?'借用已登记。交还后请确认归还。':'已预约，可在「我的记录」核对。','records');
       };
@@ -411,7 +436,7 @@ window.MemberDesk=(()=>{
       $('member-back').hidden=!trail.length;
       const tip=text=>content.append(el('p',text,'fine'));
       if (['events','scheduleme','learn'].includes(active)) {
-        tip('北京时间 · 满员自动候补，空位按报名顺序递补。正式席位在活动当天开放签到。');
+        tip('北京时间 · 活动结束前可报名，满员自动候补；正式席位在开始前 30 分钟至结束前开放签到；活动开始后不可取消报名。');
         if (active==='scheduleme') {
           eventList(upcoming().map(r=>r.activity),'还没有近期日程。报名后，候补和正式场次都会列在这里。');
           content.append(action('去活动大厅','events'),action('往期记录','growth'));

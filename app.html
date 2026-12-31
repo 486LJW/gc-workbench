@@ -42,7 +42,7 @@
       <button id="my-tasks" type="button" aria-haspopup="dialog" hidden>我的任务<span id="pending-count" hidden></span></button>
       <button id="sync-open" type="button" aria-haspopup="dialog" disabled>云同步<span id="sync-badge" role="status">核对中</span></button>
       <button id="sync-retry" type="button" hidden>重试</button>
-      <button id="share" type="button" disabled>提交概要</button>
+      <button id="share" type="button" hidden disabled>刷新概要</button>
       <a href="admin.html" data-admin hidden>管理后台</a>
       <button type="button" data-exit>退出</button>
     </header>
@@ -187,8 +187,8 @@
       </section>
     </dialog>
     <dialog id="share-box" aria-labelledby="share-heading">
-      <h2 id="share-heading">提交工作簿概要</h2>
-      <p>仅把以下四项合计数交给管理员。确认后将替换上次概要，不会随概要发送名单、明细或文件。</p>
+      <h2 id="share-heading">服务端统计概要</h2>
+      <p>以下四项合计数由服务端根据真实报名、签到、设备使用及获批申请自动聚合，不采信本地填报数字。</p>
       <dl class="meter">
           <div><dt>报名人次</dt><dd id="registrations">—</dd></div>
           <div><dt>签到人次</dt><dd id="attendance">—</dd></div>

@@ -384,7 +384,7 @@
       for (const k of ['registered','enabled','today','week','opens','registrations','attendance',
         'trainings','equipment','published','withdrawn','active','ended']) $('metric-'+k).textContent=num(counts[k]);
       $('stats-stamp').textContent='更新于 '+date(stats.as_of);
-      $('shared-count').textContent=num(stats.shared)+' 个账号已提交，每个账号只计最近一份。';
+      $('shared-count').textContent=num(stats.shared)+' 个账号有真实参与记录，全部由服务端聚合。';
       drawPeople();
       drawRates();
       $('stats-content').hidden=false;

@@ -75,7 +75,7 @@
             </table>
             <p id="empty" role="status">正在读取列表…</p>
           </div>
-          <p class="fine">打开次数按工作台成功加载计数。概要显示用户最近主动提交的合计数，时间按本机时区显示。</p>
+          <p class="fine">打开次数按工作台成功加载计数（含 5 分钟防刷频控）。概要由服务端按真实报名、签到、借用与获批申请聚合，时间按本机时区显示。</p>
         </section>
         <section id="approvals" class="cloud-panel" aria-labelledby="approvals-tab" hidden>
           <div class="center-head">
@@ -159,6 +159,7 @@
               <label>查找成员、活动或资产编号<input type="search" id="service-query" maxlength="100" placeholder="邮箱、活动名或资产编号"></label>
             </div>
             <div id="service-records"></div>
+            <div id="service-pages" class="pager"></div>
             <h3>通知公告</h3>
             <form id="post-notice">
               <label>公告正文<textarea id="post-body" maxlength="1000" rows="3" required placeholder="填写要向全体成员展示的通知"></textarea></label>

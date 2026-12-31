@@ -127,7 +127,7 @@ window.ApplyCenter=(()=>{
     }
     if (r.kind==='room') {
       const rooms=book.get('rooms',[]), room=book.get('room',[]);
-      let venue=rooms.find(x=>x.name.toLowerCase()===f.place.toLowerCase());
+      let venue=rooms.find(x=>api.normKey(x.name)===api.normKey(f.place));
       if (!venue) {
         if (rooms.length>=12) throw Error('场地配置已满，请在「场地预约」中整理场地。');
         venue={id:key,name:f.place,capacity:qty,icon:'meeting',applicationId};
@@ -404,20 +404,21 @@ window.ApplyCenter=(()=>{
     const from=$('review-from'),to=$('review-to'),form=$('review-form'),opinion=$('review-opinion');
     const approve=$('review-approve'),reject=$('review-reject'),download=$('review-export');
     const filters=[status,kind,select,query,from,to], chosen=new Set(),history=$('member-history');
-    let rows=[],page=0,shown=[],reviewing=[],picked=null,signature=null,historyKey='';
+    const pageSize=10;
+    let rows=[],totalMatched=0,totals={total:0,pending:0,approved:0,rejected:0,withdrawn:0};
+    let page=0,shown=[],reviewing=[],picked=null,signature=null,historyKey='';
     let version=0,opening=0,historyVersion=0,busy=false,stopped=false;
     const message=(text='',bad=false)=>info('review-message',text,bad);
     options(status,Object.fromEntries(Object.entries(states).slice(1)),'全部状态');
     options(kind,Object.fromEntries(Object.entries(types).map(([k,t])=>[k,t[0]])),'全部类型');
-    function filtered(data) {
-      const q=query.value.trim().toLowerCase();
-      return data.filter(r=>{
-        const day=stamp(r.submitted_at).slice(0,10);
-        return (!status.value||r.status===status.value)&&(!kind.value||r.kind===kind.value)&&
-          (!select.value||r.user_id===select.value)&&(!from.value||day>=from.value)&&(!to.value||day<=to.value)&&
-          (!q||[r.email,types[r.kind][0],r.id,code(r),...Object.values(r.fields),r.reviewer_email,r.opinion].join(' ').toLowerCase().includes(q));
-      });
-    }
+    const filterParams=()=>({
+      status:status.value||undefined,
+      kind:kind.value||undefined,
+      user:select.value||undefined,
+      from:from.value||undefined,
+      to:to.value||undefined,
+      query:query.value.trim()||undefined
+    });
     function selection() {
       const pending=shown.filter(r=>r.status==='pending'),count=pending.filter(r=>chosen.has(r.id)).length;
       check.disabled=!pending.length;check.checked=!!count&&count===pending.length;
@@ -425,14 +426,21 @@ window.ApplyCenter=(()=>{
       $('review-selected').textContent='已选 '+chosen.size+' 项';
       $('batch-reject').disabled=$('batch-approve').disabled=!chosen.size;
     }
-    function draw(index=page) {
-      const matches=filtered(rows), invalid=from.value&&to.value&&from.value>to.value;
-      page=Math.max(0,Math.min(index,Math.ceil(matches.length/10)-1));
-      shown=paginate(matches,'review',page,draw);
+    function draw() {
+      const invalid=from.value&&to.value&&from.value>to.value;
+      shown=rows;
+      const controls=$('review-pages');
+      const count=Math.max(1,Math.ceil(totalMatched/pageSize));
+      controls.hidden=count<2&&page===0;controls.replaceChildren();
+      if (!controls.hidden) {
+        const prev=button('上一页',()=>{if (page>0) {page--;signature=null;refresh();}});
+        const next=button('下一页',()=>{if ((page+1)*pageSize<totalMatched) {page++;signature=null;refresh();}});
+        prev.disabled=page===0;next.disabled=(page+1)*pageSize>=totalMatched;
+        controls.append(prev,el('span',(page+1)+' / '+count),next);
+      }
       list.replaceChildren();
-      const pending=rows.filter(r=>r.status==='pending').length;
-      $('review-summary').textContent='待审批 '+pending+' 项 · 当前 '+matches.length+' / '+rows.length+' 项 · 北京时间';
-      download.disabled=!matches.length;
+      $('review-summary').textContent='待审批 '+totals.pending+' 项 · 当前 '+totalMatched+' / '+totals.total+' 项 · 北京时间';
+      download.disabled=!totalMatched;
       for (const r of shown) {
         const row=el('article','','review-row');
         if (r.status==='pending') {
@@ -448,10 +456,10 @@ window.ApplyCenter=(()=>{
         link.append(summary(r,true),right);
         row.append(link);list.append(row);
       }
-      if (!shown.length) list.append(el('p',invalid?'起始日期不能晚于结束日期。':rows.length?'没有符合条件的申请，请调整筛选条件。':'暂无申请。成员提交后会自动显示在这里。','center-empty'));
+      if (!shown.length) list.append(el('p',invalid?'起始日期不能晚于结束日期。':totals.total?'没有符合条件的申请，请调整筛选条件。':'暂无申请。成员提交后会自动显示在这里。','center-empty'));
       selection();
     }
-    function reset() {chosen.clear();message();draw(0);}
+    function reset() {chosen.clear();page=0;signature=null;message();refresh();}
     for (const input of filters) input.oninput=reset;
     $('review-reset').onclick=()=>{for (const input of filters) input.value='';reset();};
     check.onchange=()=>{
@@ -530,6 +538,7 @@ window.ApplyCenter=(()=>{
         if (!stopped&&!guard(err,verify)) info('review-error',api.message(err),true);
       } finally {
         busy=false;$('review-close').disabled=approve.disabled=reject.disabled=opinion.disabled=false;
+        signature=null;
         refresh();
       }
     };
@@ -537,12 +546,12 @@ window.ApplyCenter=(()=>{
       if (download.disabled) return;
       download.disabled=true;
       try {
-        const data=filtered(await api.exportApplications());
+        const data=await api.exportApplications({...filterParams(),limit:1000,offset:0});
         if (stopped) return;
         if (!data.length) return message('筛选结果已变化，没有可导出的记录。');
         exportCSV(data);message('已导出当前筛选条件下的 '+data.length+' 项申请。请妥善保管。');
       } catch(e) {if (!guard(e,verify)) message(api.message(e),true);}
-      finally {download.disabled=!shown.length;}
+      finally {download.disabled=!totalMatched;}
     };
     function stats(data) {
       $('review-count').textContent=String(data.pending);
@@ -558,9 +567,12 @@ window.ApplyCenter=(()=>{
       if (!picked||stopped) return;
       const ticket=++historyVersion;
       try {
-        const submissions=await api.memberSubmissions(picked.user_id);
+        const [submissions,memberApps]=await Promise.all([
+          api.memberSubmissions(picked.user_id,{limit:50,offset:0}),
+          api.adminApplications({user:picked.user_id,limit:50,offset:0})
+        ]);
         if (ticket!==historyVersion) return;
-        const requests=rows.filter(r=>r.user_id===picked.user_id);
+        const requests=Array.isArray(memberApps)?memberApps:(memberApps.items||[]);
         const fingerprint=JSON.stringify([submissions,requests]);
         if (historyKey===fingerprint) return;
         historyKey=fingerprint;
@@ -585,22 +597,36 @@ window.ApplyCenter=(()=>{
     async function refresh() {
       if (busy||stopped||$('protected').hidden) return;
       const ticket=++version;
-      const needsRows=!$('approvals').hidden||!!picked;
+      const needsApprovals=!$('approvals').hidden;
       try {
-        if (!needsRows) {
+        if (!needsApprovals) {
           const data=await api.applicationStats();
-          if (ticket===version) stats(data);
+          if (ticket===version) {totals=data;stats(data);}
+          if (picked) await showMember();
           return;
         }
-        const data=await api.adminApplications();
+        const params=filterParams();
+        const [pageData,statData,users]=await Promise.all([
+          api.adminApplications({...params,limit:pageSize,offset:page*pageSize,paged:true}),
+          api.applicationStats(),
+          api.list()
+        ]);
         if (ticket!==version) return;
-        const identity=data.map(r=>r.id+'/'+r.revision+'/'+r.email).join('|');
+        totals=statData;
+        stats(statData);
+        const items=pageData.items||[];
+        totalMatched=Number(pageData.total||0);
+        if (page>0 && page*pageSize>=totalMatched && totalMatched>0) {
+          page=Math.floor((totalMatched-1)/pageSize);
+          signature=null;
+          return refresh();
+        }
+        const memberOptions=Object.fromEntries(users.filter(u=>u.role==='member').map(u=>[u.id,u.email]));
+        for (const r of items) memberOptions[r.user_id]=r.email;
+        options(select,memberOptions,'全部成员');
+        const identity=JSON.stringify([page,totalMatched,statData,params,items.map(r=>r.id+'/'+r.revision+'/'+r.email)]);
         if (identity!==signature) {
-          signature=identity;rows=data;
-          const totals={total:rows.length,pending:0,approved:0,rejected:0,withdrawn:0};
-          for (const r of rows) totals[r.status]++;
-          stats(totals);
-          options(select,Object.fromEntries(rows.map(r=>[r.user_id,r.email])),'全部成员');
+          signature=identity;rows=items;
           for (const id of chosen) if (!rows.some(r=>r.id===id&&r.status==='pending')) chosen.delete(id);
           draw();
           if (box.open && !form.hidden && reviewing.some(item=>!rows.some(r=>r.id===item.id&&r.status==='pending'))) {
@@ -608,7 +634,7 @@ window.ApplyCenter=(()=>{
             info('review-error','申请已被处理或撤回，请关闭后重新核对。',true);
           }
         }
-        if (picked) showMember();
+        if (picked) await showMember();
         if ($('review-message').classList.contains('bad')) message();
       } catch(e) {
         if (ticket===version&&!guard(e,verify)) {
